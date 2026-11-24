@@ -14,6 +14,7 @@
 #include <imgui_stdlib.h>
 #include <imgui_internal.h>
 
+#include "hermit_curve.hpp"
 #include "mesh.hpp"
 #include "winged_edge.hpp"
 
@@ -358,6 +359,13 @@ private:
     Color m_edgeColor = Color::Yellow();
     Color m_vertexColor = Color::Red();
 
+    // Arestas desenhadas como curvas de Hermite: P0 e P1 são os vértices da aresta; as tangentes e
+    // o número de segmentos são os mesmos para todas.
+    Vec3f m_tangent1{0.0f, 0.0f, 0.0f};
+    Vec3f m_tangent2{0.0f, 0.0f, 0.0f};
+    int m_curveSegments = 8;
+    std::vector<Vec3f> m_curveLines; // pares de pontos (um segmento de reta por par)
+
     bool m_canvasHovered = true;
     double m_lastMouseX = 0.0;
     double m_lastMouseY = 0.0;
@@ -420,6 +428,24 @@ private:
             m_volume += volumeOf(m_meshes.back());
         }
 
+        rebuildCurves();
+    }
+
+    // Uma curva de Hermite por aresta, quebrada em m_curveSegments segmentos de reta.
+    void rebuildCurves()
+    {
+        m_curveLines.clear();
+        for (const Mesh3f &mesh : m_meshes)
+            for (const Edge &e : mesh.edges())
+            {
+                HermiteCurve3f curve{mesh.vertices()[e.v1], mesh.vertices()[e.v2], m_tangent1, m_tangent2};
+                std::vector<Vec3f> pts = curve.sample(std::size_t(m_curveSegments));
+                for (std::size_t i = 0; i + 1 < pts.size(); ++i)
+                {
+                    m_curveLines.push_back(pts[i]);
+                    m_curveLines.push_back(pts[i + 1]);
+                }
+            }
         requestRedraw();
     }
 
@@ -490,8 +516,11 @@ private:
         drawer.rastMeshes(
             m_meshes.data(), static_cast<int>(m_meshes.size()),
             m_showFaces ? m_faceColor : transparent,
-            m_showEdges ? m_edgeColor : transparent,
+            transparent, // as arestas são desenhadas abaixo, como curvas
             m_showVertices ? m_vertexColor : transparent);
+
+        if (m_showEdges)
+            drawer.rastLines(m_curveLines.data(), m_curveLines.size() / 2, m_edgeColor, 1.0f);
     }
 
     /* ================= UI ================= */
@@ -644,6 +673,17 @@ private:
         {
             ImGui::Checkbox("Faces", &m_showFaces);
             ImGui::Checkbox("Arestas", &m_showEdges);
+            if (m_showEdges)
+            {
+                ImGui::Indent();
+                bool curveChanged = false;
+                curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
+                curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
+                curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
+                if (curveChanged)
+                    rebuildCurves();
+                ImGui::Unindent();
+            }
             ImGui::Checkbox("Vertices", &m_showVertices);
             ImGui::Separator();
             drawColorEdit("Face", m_faceColor);
