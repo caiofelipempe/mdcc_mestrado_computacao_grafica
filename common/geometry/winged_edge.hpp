@@ -1,12 +1,3 @@
-// winged_edge.hpp — B-rep winged-edge com operadores de Euler e de adjacência
-//
-// Cada aresta e vai de v[0] a v[1] e tem dois lados:
-//   lado 0: face f[0], percorrida v0 -> v1
-//   lado 1: face f[1], percorrida v1 -> v0
-// As 4 "asas" são next[s] / prev[s]: a aresta seguinte / anterior no ciclo da face f[s].
-// Todas as faces são percorridas em sentido anti-horário vistas de fora.
-//
-// Dart = (aresta, lado) indica em que sentido uma aresta está sendo percorrida.
 #pragma once
 
 #include "mesh.hpp"
@@ -36,7 +27,7 @@ namespace geometry::winged
     struct Vertex
     {
         Vec3f p;
-        EId e = -1; // uma aresta incidente
+        EId e = -1;
     };
 
     struct Edge
@@ -74,16 +65,16 @@ namespace geometry::winged
             VId w = int(V.size());
             V.push_back({p});
             EId e = addEdge(v, w, f, f);
-            Dart a{e, 0}, b{e, 1}; // a: v -> w, b: w -> v
+            Dart a{e, 0}, b{e, 1};
 
-            if (V[v].e < 0) // v isolado: o ciclo é só a -> b -> a
+            if (V[v].e < 0)
             {
                 link(a, b);
                 link(b, a);
                 F[f].loops.push_back(a);
                 V[v].e = e;
             }
-            else // insere a, b no ciclo:  ... in -> [a -> b] -> out ...
+            else 
             {
                 Dart in = find(f, v).in;
                 Dart out = next(in);
@@ -106,12 +97,12 @@ namespace geometry::winged
             FId g = int(F.size());
             F.push_back({});
             EId e = addEdge(v1, v2, f, g);
-            Dart a{e, 0}, b{e, 1}; // a: v1 -> v2 (face f), b: v2 -> v1 (face g)
+            Dart a{e, 0}, b{e, 1};
 
             link(in1, a);
-            link(a, out2); // ciclo de f:  out2 ... in1, a
+            link(a, out2);
             link(in2, b);
-            link(b, out1); // ciclo de g:  out1 ... in2, b
+            link(b, out1);
 
             for (Dart d : cycle(b))
                 E[d.e].f[d.s] = g;
@@ -130,8 +121,8 @@ namespace geometry::winged
             int l = loopOf(f, a);
             Dart pa = prev(a), na = next(a), pb = prev(b), nb = next(b);
 
-            link(pb, na); // ciclo em torno de v[1]
-            link(pa, nb); // ciclo em torno de v[0]
+            link(pb, na);
+            link(pa, nb);
             V[ed.v[0]].e = pa.e;
             V[ed.v[1]].e = pb.e;
             ed.alive = false;
@@ -172,13 +163,11 @@ namespace geometry::winged
             return MEF(f, top[0], top[n - 1]);
         }
 
-        // Extrusão: varredura de f por translação d.
         FId extrude(FId f, const Vec3f &d)
         {
             return sweep(f, [&](const Vec3f &p) { return p + d; });
         }
 
-        // Liga todos os vértices de f a um novo vértice em apex, trocando f por um leque de triângulos.
         void coneFace(FId f, const Vec3f &apex)
         {
             std::vector<VId> base = FV(f);
@@ -187,7 +176,6 @@ namespace geometry::winged
                 f = MEF(f, a, base[j]);
         }
 
-        // Rotação + translação de todos os vértices (a topologia não muda).
         void transform(const Vec3f &origin, const Rot3f &rotator)
         {
             for (Vertex &v : V)
@@ -222,8 +210,6 @@ namespace geometry::winged
             return s;
         }
 
-        // Esfera: lâmina no primeiro paralelo, cone até o polo sul, uma varredura (escala +
-        // subida) para cada paralelo seguinte e cone até o polo norte.
         static Solid sphere(float r, std::size_t n)
         {
             constexpr float pi = std::numbers::pi_v<float>;
@@ -298,7 +284,6 @@ namespace geometry::winged
 
         // ──────────────────────────── conversão / verificação ────────────────────────────
 
-        // Copia vértices e arestas vivas; cada face (convexa, sem anéis) vira um leque de triângulos.
         Mesh3f toMesh() const
         {
             Mesh3f m;

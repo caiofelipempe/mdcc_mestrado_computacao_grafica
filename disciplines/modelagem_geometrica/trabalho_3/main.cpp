@@ -364,7 +364,8 @@ private:
     Vec3f m_tangent1{0.0f, 0.0f, 0.0f};
     Vec3f m_tangent2{0.0f, 0.0f, 0.0f};
     int m_curveSegments = 8;
-    std::vector<Vec3f> m_curveLines; // pares de pontos (um segmento de reta por par)
+    std::vector<Vec3f> m_curveLines;    // pares de pontos (um segmento de reta por par)
+    std::vector<Mesh3f> m_curvedFaces;  // faces refinadas sobre as curvas de Hermite
 
     bool m_canvasHovered = true;
     double m_lastMouseX = 0.0;
@@ -431,22 +432,82 @@ private:
         rebuildCurves();
     }
 
+    // Curva de Hermite entre os vértices i e j, sempre do menor para o maior índice: assim uma
+    // aresta e as faces que a contêm usam exatamente a mesma curva.
+    HermiteCurve3f curveBetween(const Mesh3f &mesh, std::size_t i, std::size_t j) const
+    {
+        if (i > j)
+            std::swap(i, j);
+        return {mesh.vertices()[i], mesh.vertices()[j], m_tangent1, m_tangent2};
+    }
+
     // Uma curva de Hermite por aresta, quebrada em m_curveSegments segmentos de reta.
     void rebuildCurves()
     {
         m_curveLines.clear();
+        m_curvedFaces.clear();
+
         for (const Mesh3f &mesh : m_meshes)
+        {
             for (const Edge &e : mesh.edges())
             {
-                HermiteCurve3f curve{mesh.vertices()[e.v1], mesh.vertices()[e.v2], m_tangent1, m_tangent2};
-                std::vector<Vec3f> pts = curve.sample(std::size_t(m_curveSegments));
+                std::vector<Vec3f> pts = curveBetween(mesh, e.v1, e.v2).sample(std::size_t(m_curveSegments));
                 for (std::size_t i = 0; i + 1 < pts.size(); ++i)
                 {
                     m_curveLines.push_back(pts[i]);
                     m_curveLines.push_back(pts[i + 1]);
                 }
             }
+
+            Mesh3f curved;
+            for (const Face &f : mesh.faces())
+                addCurvedTriangle(mesh, f, curved);
+            m_curvedFaces.push_back(std::move(curved));
+        }
         requestRedraw();
+    }
+
+    // Superfície de Hermite sobre o triângulo (a, b, c), com a < b < c (índices):
+    // para cada u em [0, 1], uma curva de Hermite liga o ponto u da curva a->b ao ponto u da
+    // curva a->c, com as tangentes escaladas por u. Em u = 1 ela é a própria curva b->c, então a
+    // superfície encosta nas curvas das três arestas.
+    void addCurvedTriangle(const Mesh3f &mesh, const Face &f, Mesh3f &out) const
+    {
+        // Ordena os índices; cada troca inverte a orientação do triângulo.
+        std::array<std::size_t, 3> v = f.indices;
+        bool flip = false;
+        if (v[0] > v[1]) { std::swap(v[0], v[1]); flip = !flip; }
+        if (v[1] > v[2]) { std::swap(v[1], v[2]); flip = !flip; }
+        if (v[0] > v[1]) { std::swap(v[0], v[1]); flip = !flip; }
+
+        const HermiteCurve3f ab = curveBetween(mesh, v[0], v[1]);
+        const HermiteCurve3f ac = curveBetween(mesh, v[0], v[2]);
+        const std::size_t n = std::size_t(m_curveSegments);
+
+        // Grade triangular: a linha i (u = i/n) tem i + 1 pontos, de ab(u) até ac(u).
+        std::vector<std::vector<std::size_t>> row(n + 1);
+        for (std::size_t i = 0; i <= n; ++i)
+        {
+            const float u = float(i) / float(n);
+            const HermiteCurve3f c{ab.point(u), ac.point(u), m_tangent1 * u, m_tangent2 * u};
+            for (std::size_t j = 0; j <= i; ++j)
+                row[i].push_back(out.addVertex(c.point(i == 0 ? 0.0f : float(j) / float(i))));
+        }
+
+        auto addTri = [&](std::size_t p, std::size_t q, std::size_t r)
+        {
+            if (flip)
+                std::swap(q, r);
+            out.addFace(p, q, r);
+        };
+
+        for (std::size_t i = 0; i < n; ++i)
+            for (std::size_t j = 0; j <= i; ++j)
+            {
+                addTri(row[i][j], row[i + 1][j], row[i + 1][j + 1]);
+                if (j < i)
+                    addTri(row[i][j], row[i + 1][j + 1], row[i][j + 1]);
+            }
     }
 
     /* ================= CAMERA ================= */
@@ -513,11 +574,12 @@ private:
 
         const Color transparent = Color::Transparent();
 
-        drawer.rastMeshes(
-            m_meshes.data(), static_cast<int>(m_meshes.size()),
-            m_showFaces ? m_faceColor : transparent,
-            transparent, // as arestas são desenhadas abaixo, como curvas
-            m_showVertices ? m_vertexColor : transparent);
+        // Faces e arestas são desenhadas pelas curvas de Hermite; da malha original, só os vértices.
+        if (m_showFaces)
+            drawer.rastMeshes(m_curvedFaces.data(), m_curvedFaces.size(), m_faceColor, transparent, transparent);
+
+        if (m_showVertices)
+            drawer.rastMeshes(m_meshes.data(), m_meshes.size(), transparent, transparent, m_vertexColor);
 
         if (m_showEdges)
             drawer.rastLines(m_curveLines.data(), m_curveLines.size() / 2, m_edgeColor, 1.0f);
@@ -673,18 +735,15 @@ private:
         {
             ImGui::Checkbox("Faces", &m_showFaces);
             ImGui::Checkbox("Arestas", &m_showEdges);
-            if (m_showEdges)
-            {
-                ImGui::Indent();
-                bool curveChanged = false;
-                curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
-                curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
-                curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
-                if (curveChanged)
-                    rebuildCurves();
-                ImGui::Unindent();
-            }
             ImGui::Checkbox("Vertices", &m_showVertices);
+            ImGui::Separator();
+            ImGui::Text("Curvas de Hermite");
+            bool curveChanged = false;
+            curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
+            curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
+            curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
+            if (curveChanged)
+                rebuildCurves();
             ImGui::Separator();
             drawColorEdit("Face", m_faceColor);
             drawColorEdit("Aresta", m_edgeColor);

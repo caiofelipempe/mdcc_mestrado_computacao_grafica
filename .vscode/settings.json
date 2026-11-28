@@ -1,0 +1,19 @@
+{
+    // CMake Tools: botões de Build / Run / Debug na barra de status
+    "cmake.sourceDirectory": "${workspaceFolder}",
+    "cmake.buildDirectory": "${workspaceFolder}/build",
+    "cmake.generator": "Unix Makefiles",
+    "cmake.configureOnOpen": true,
+    "cmake.configureSettings": {
+        "CMAKE_PREFIX_PATH": "${workspaceFolder}/vcpkg_installed/x64-linux"
+    },
+    "cmake.options.statusBarVisibility": "visible",
+
+    // Executa a partir da raiz do projeto (onde fica o imgui.ini)
+    "cmake.debugConfig": {
+        "cwd": "${workspaceFolder}"
+    },
+
+    // IntelliSense usa os includes/flags vindos do CMake
+    "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools"
+}
