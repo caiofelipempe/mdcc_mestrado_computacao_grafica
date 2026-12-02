@@ -60,4 +60,22 @@ namespace geometry
     using HermiteCurve2f = HermiteCurve<Vec2f>;
     using HermiteCurve3f = HermiteCurve<Vec3f>;
 
+    struct HermiteVolume
+    {
+        std::array<Vec3f, 3> t0{Vec3f{1.0f, 0.0f, 0.0f}, Vec3f{0.0f, 1.0f, 0.0f}, Vec3f{0.0f, 0.0f, 1.0f}};
+        std::array<Vec3f, 3> t1{Vec3f{1.0f, 0.0f, 0.0f}, Vec3f{0.0f, 1.0f, 0.0f}, Vec3f{0.0f, 0.0f, 1.0f}};
+
+        Vec3f point(const Vec3f &q) const
+        {
+            Vec3f r{0.0f, 0.0f, 0.0f};
+            for (int k = 0; k < 3; ++k)
+            {
+                const auto h = hermiteBlend(q[k]);
+                r[k] += h[1];
+                r = r + t0[k] * h[2] + t1[k] * h[3];
+            }
+            return r;
+        }
+    };
+
 } // namespace geometry

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <numbers>
 #include <string>
 #include <utility>
@@ -16,6 +17,7 @@
 
 #include "hermit_curve.hpp"
 #include "mesh.hpp"
+#include "shape.hpp"
 #include "winged_edge.hpp"
 
 using namespace geometry;
@@ -32,8 +34,6 @@ namespace
     constexpr float kDragMax = 100.0f;
 
     constexpr float kDegToRad = std::numbers::pi_v<float> / 180.0f;
-
-    /* ================= ROTULOS ================= */
 
     enum class ShapeKind
     {
@@ -69,8 +69,6 @@ namespace
         color = Color(rgba[0], rgba[1], rgba[2], rgba[3]);
         return true;
     }
-
-    /* ================= MODELO DA CENA ================= */
 
     struct SceneObject
     {
@@ -155,9 +153,37 @@ namespace
         return rot;
     }
 
-    // Cada primitiva é construída pelas operações do winged-edge (lâmina, extrusão, varredura e
-    // cone, todas compostas por MVFS/MEV/MEF) e depois posicionada.
-    winged::Solid makeSolid(const SceneObject &obj)
+    std::unique_ptr<Shape> shapeOf(const SceneObject &obj)
+    {
+        switch (obj.kind)
+        {
+        case ShapeKind::Sphere:
+            return std::make_unique<geometry::Sphere>(obj.radius);
+        case ShapeKind::Block:
+            return std::make_unique<geometry::Block>(obj.blockSize[0], obj.blockSize[1], obj.blockSize[2]);
+        case ShapeKind::Cylinder:
+            return std::make_unique<geometry::Cylinder>(obj.radius, obj.height);
+        case ShapeKind::Cone:
+            return std::make_unique<geometry::Cone>(obj.radius, obj.height);
+        }
+        return nullptr;
+    }
+
+    Vec3f deform(const HermiteVolume &vol, const Vec3f &size, const Vec3f &p)
+    {
+        Vec3f q{0.5f, 0.5f, 0.5f};
+        for (int k = 0; k < 3; ++k)
+            if (size[k] > 0.0f)
+                q[k] = p[k] / size[k] + 0.5f;
+
+        const Vec3f n = vol.point(q);
+        Vec3f r{0.0f, 0.0f, 0.0f};
+        for (int k = 0; k < 3; ++k)
+            r[k] = (n[k] - 0.5f) * size[k];
+        return r;
+    }
+
+    winged::Solid makeLocalSolid(const SceneObject &obj)
     {
         const auto n = static_cast<std::size_t>(obj.segments);
         winged::Solid solid;
@@ -178,7 +204,6 @@ namespace
             break;
         }
 
-        solid.transform(obj.position, rotatorOf(obj));
         return solid;
     }
 
@@ -289,8 +314,6 @@ protected:
         imguiEndRender();
     }
 
-    // Só redesenha quando algo muda (entrada, câmera, cena). Caso contrário o buffer não é
-    // trocado e a janela mantém a última imagem.
     bool shouldRender() override
     {
         const InputState &in = input();
@@ -318,15 +341,12 @@ protected:
         requestRedraw();
     }
 
-    // Enquanto desenha, o vsync limita a taxa; ocioso, limita o laço para não ocupar a CPU.
     int targetFPS() override
     {
         return m_renderedThisFrame ? 0 : kIdleFPS;
     }
 
 private:
-    // Quadros extras após cada mudança: o ImGui precisa de alguns quadros para estabilizar
-    // (hover, popups, alterações feitas na UI que só aparecem no quadro seguinte).
     static constexpr int kRedrawTail = 3;
     static constexpr int kIdleFPS = 60;
 
@@ -349,6 +369,7 @@ private:
 
     std::vector<winged::Solid> m_solids;
     std::vector<Mesh3f> m_meshes;
+    std::vector<Mesh3f> m_localMeshes;
     float m_volume = 0.0f;
 
     bool m_showFaces = true;
@@ -359,13 +380,13 @@ private:
     Color m_edgeColor = Color::Yellow();
     Color m_vertexColor = Color::Red();
 
-    // Arestas desenhadas como curvas de Hermite: P0 e P1 são os vértices da aresta; as tangentes e
-    // o número de segmentos são os mesmos para todas.
     Vec3f m_tangent1{0.0f, 0.0f, 0.0f};
     Vec3f m_tangent2{0.0f, 0.0f, 0.0f};
     int m_curveSegments = 8;
-    std::vector<Vec3f> m_curveLines;    // pares de pontos (um segmento de reta por par)
-    std::vector<Mesh3f> m_curvedFaces;  // faces refinadas sobre as curvas de Hermite
+    std::vector<Vec3f> m_curveLines;
+    std::vector<Mesh3f> m_curvedFaces;
+
+    HermiteVolume m_faceCurve;
 
     bool m_canvasHovered = true;
     double m_lastMouseX = 0.0;
@@ -420,20 +441,23 @@ private:
     {
         m_solids.clear();
         m_meshes.clear();
+        m_localMeshes.clear();
         m_volume = 0.0f;
 
         for (const SceneObject &obj : m_objects)
         {
-            m_solids.push_back(makeSolid(obj));
-            m_meshes.push_back(m_solids.back().toMesh());
+            winged::Solid solid = makeLocalSolid(obj);
+            m_localMeshes.push_back(solid.toMesh());
+
+            solid.transform(obj.position, rotatorOf(obj));
+            m_meshes.push_back(solid.toMesh());
+            m_solids.push_back(std::move(solid));
             m_volume += volumeOf(m_meshes.back());
         }
 
         rebuildCurves();
     }
 
-    // Curva de Hermite entre os vértices i e j, sempre do menor para o maior índice: assim uma
-    // aresta e as faces que a contêm usam exatamente a mesma curva.
     HermiteCurve3f curveBetween(const Mesh3f &mesh, std::size_t i, std::size_t j) const
     {
         if (i > j)
@@ -441,14 +465,14 @@ private:
         return {mesh.vertices()[i], mesh.vertices()[j], m_tangent1, m_tangent2};
     }
 
-    // Uma curva de Hermite por aresta, quebrada em m_curveSegments segmentos de reta.
     void rebuildCurves()
     {
         m_curveLines.clear();
         m_curvedFaces.clear();
 
-        for (const Mesh3f &mesh : m_meshes)
+        for (std::size_t k = 0; k < m_meshes.size(); ++k)
         {
+            const Mesh3f &mesh = m_meshes[k];
             for (const Edge &e : mesh.edges())
             {
                 std::vector<Vec3f> pts = curveBetween(mesh, e.v1, e.v2).sample(std::size_t(m_curveSegments));
@@ -459,39 +483,45 @@ private:
                 }
             }
 
+            const SceneObject &obj = m_objects[k];
+            const Vec3f size = shapeOf(obj)->boundSize();
+            const Rot3f rot = rotatorOf(obj);
+
             Mesh3f curved;
-            for (const Face &f : mesh.faces())
-                addCurvedTriangle(mesh, f, curved);
+            for (const Face &f : m_localMeshes[k].faces())
+                addDeformedTriangle(m_localMeshes[k], f, obj, size, rot, curved);
             m_curvedFaces.push_back(std::move(curved));
         }
         requestRedraw();
     }
 
-    // Superfície de Hermite sobre o triângulo (a, b, c), com a < b < c (índices):
-    // para cada u em [0, 1], uma curva de Hermite liga o ponto u da curva a->b ao ponto u da
-    // curva a->c, com as tangentes escaladas por u. Em u = 1 ela é a própria curva b->c, então a
-    // superfície encosta nas curvas das três arestas.
-    void addCurvedTriangle(const Mesh3f &mesh, const Face &f, Mesh3f &out) const
+    void addDeformedTriangle(const Mesh3f &local, const Face &f, const SceneObject &obj,
+                             const Vec3f &size, const Rot3f &rot, Mesh3f &out) const
     {
-        // Ordena os índices; cada troca inverte a orientação do triângulo.
         std::array<std::size_t, 3> v = f.indices;
         bool flip = false;
         if (v[0] > v[1]) { std::swap(v[0], v[1]); flip = !flip; }
         if (v[1] > v[2]) { std::swap(v[1], v[2]); flip = !flip; }
         if (v[0] > v[1]) { std::swap(v[0], v[1]); flip = !flip; }
 
-        const HermiteCurve3f ab = curveBetween(mesh, v[0], v[1]);
-        const HermiteCurve3f ac = curveBetween(mesh, v[0], v[2]);
+        const Vec3f &a = local.vertices()[v[0]];
+        const Vec3f &b = local.vertices()[v[1]];
+        const Vec3f &c = local.vertices()[v[2]];
         const std::size_t n = std::size_t(m_curveSegments);
 
-        // Grade triangular: a linha i (u = i/n) tem i + 1 pontos, de ab(u) até ac(u).
+        auto lerp = [](const Vec3f &p, const Vec3f &q, float t) { return p * (1.0f - t) + q * t; };
+
         std::vector<std::vector<std::size_t>> row(n + 1);
         for (std::size_t i = 0; i <= n; ++i)
         {
             const float u = float(i) / float(n);
-            const HermiteCurve3f c{ab.point(u), ac.point(u), m_tangent1 * u, m_tangent2 * u};
+            const Vec3f left = lerp(a, b, u), right = lerp(a, c, u);
             for (std::size_t j = 0; j <= i; ++j)
-                row[i].push_back(out.addVertex(c.point(i == 0 ? 0.0f : float(j) / float(i))));
+            {
+                const Vec3f p = lerp(left, right, i == 0 ? 0.0f : float(j) / float(i));
+                const Vec3f world = obj.position + rot.rotateVector(deform(m_faceCurve, size, p));
+                row[i].push_back(out.addVertex(world));
+            }
         }
 
         auto addTri = [&](std::size_t p, std::size_t q, std::size_t r)
@@ -574,7 +604,6 @@ private:
 
         const Color transparent = Color::Transparent();
 
-        // Faces e arestas são desenhadas pelas curvas de Hermite; da malha original, só os vértices.
         if (m_showFaces)
             drawer.rastMeshes(m_curvedFaces.data(), m_curvedFaces.size(), m_faceColor, transparent, transparent);
 
@@ -723,7 +752,9 @@ private:
             ImGui::Text("Arestas: %zu", m_meshes[index].edgeCount());
             ImGui::Text("Faces: %zu", solid.F.size());
             ImGui::Text("V - E + F - R = %d", solid.euler());
-            ImGui::Text("Volume: %.6f", volumeOf(m_meshes[index]));
+            ImGui::Text("Volume (poliedro): %.6f", volumeOf(m_meshes[index]));
+            ImGui::Text("Volume (faces curvas): %.6f", volumeOf(m_curvedFaces[index]));
+            ImGui::Text("Volume (ideal): %.6f", shapeOf(obj)->volume());
         }
 
         return changed;
@@ -736,14 +767,26 @@ private:
             ImGui::Checkbox("Faces", &m_showFaces);
             ImGui::Checkbox("Arestas", &m_showEdges);
             ImGui::Checkbox("Vertices", &m_showVertices);
-            ImGui::Separator();
-            ImGui::Text("Curvas de Hermite");
+
             bool curveChanged = false;
-            curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
-            curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
-            curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
+            if (m_showEdges)
+            {
+                ImGui::Separator();
+                ImGui::Text("Curvas de Hermite (arestas)");
+                curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
+                curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
+            }
+            if (m_showFaces)
+            {
+                ImGui::Separator();
+                ImGui::Text("Hermite das faces (por dimensao)");
+                curveChanged |= drawFaceCurveUI();
+            }
+            if (m_showEdges || m_showFaces)
+                curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
             if (curveChanged)
                 rebuildCurves();
+
             ImGui::Separator();
             drawColorEdit("Face", m_faceColor);
             drawColorEdit("Aresta", m_edgeColor);
@@ -766,6 +809,29 @@ private:
             ImGui::Text("Arestas: %zu", edges);
             ImGui::Text("Faces: %zu", faces);
         }
+    }
+
+    bool drawFaceCurveUI()
+    {
+        static constexpr std::array<const char *, 3> kAxes{"Largura (x)", "Altura (y)", "Profundidade (z)"};
+        bool changed = false;
+
+        for (int k = 0; k < 3; ++k)
+        {
+            ImGui::PushID(k);
+            ImGui::TextDisabled("%s", kAxes[static_cast<std::size_t>(k)]);
+            changed |= ImGui::DragFloat3("Inicial", m_faceCurve.t0[k].data_ptr(), 0.01f);
+            changed |= ImGui::DragFloat3("Final", m_faceCurve.t1[k].data_ptr(), 0.01f);
+            ImGui::PopID();
+        }
+
+        if (ImGui::SmallButton("Resetar tangentes das faces"))
+        {
+            m_faceCurve = HermiteVolume{};
+            changed = true;
+        }
+
+        return changed;
     }
 
     bool drawCameraSettingsUI()
