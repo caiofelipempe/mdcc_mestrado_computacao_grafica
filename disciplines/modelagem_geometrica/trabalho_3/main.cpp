@@ -83,6 +83,41 @@ namespace
         Vec3f position{0.0f, 0.0f, 0.0f};
         Vec3f rotationDegrees{0.0f, 0.0f, 0.0f};
 
+        Vec3f tangent1{0.0f, 0.0f, 0.0f};
+        Vec3f tangent2{0.0f, 0.0f, 0.0f};
+        HermiteVolume faceCurve;
+
+        bool drawHermiteUI()
+        {
+            static constexpr std::array<const char *, 3> kAxes{"Largura (x)", "Altura (y)", "Profundidade (z)"};
+            bool changed = false;
+
+            ImGui::Text("Arestas");
+            changed |= ImGui::DragFloat3("Tangente 1", tangent1.data_ptr(), kDragSpeed);
+            changed |= ImGui::DragFloat3("Tangente 2", tangent2.data_ptr(), kDragSpeed);
+
+            ImGui::Separator();
+            ImGui::Text("Faces (por dimensao)");
+            for (int k = 0; k < 3; ++k)
+            {
+                ImGui::PushID(k);
+                ImGui::TextDisabled("%s", kAxes[static_cast<std::size_t>(k)]);
+                changed |= ImGui::DragFloat3("Inicial", faceCurve.t0[k].data_ptr(), 0.01f);
+                changed |= ImGui::DragFloat3("Final", faceCurve.t1[k].data_ptr(), 0.01f);
+                ImGui::PopID();
+            }
+
+            if (ImGui::SmallButton("Resetar tangentes"))
+            {
+                tangent1 = Vec3f{0.0f, 0.0f, 0.0f};
+                tangent2 = Vec3f{0.0f, 0.0f, 0.0f};
+                faceCurve = HermiteVolume{};
+                changed = true;
+            }
+
+            return changed;
+        }
+
         bool drawShapeUI()
         {
             bool changed = false;
@@ -380,13 +415,9 @@ private:
     Color m_edgeColor = Color::Yellow();
     Color m_vertexColor = Color::Red();
 
-    Vec3f m_tangent1{0.0f, 0.0f, 0.0f};
-    Vec3f m_tangent2{0.0f, 0.0f, 0.0f};
     int m_curveSegments = 8;
     std::vector<Vec3f> m_curveLines;
     std::vector<Mesh3f> m_curvedFaces;
-
-    HermiteVolume m_faceCurve;
 
     bool m_canvasHovered = true;
     double m_lastMouseX = 0.0;
@@ -458,11 +489,11 @@ private:
         rebuildCurves();
     }
 
-    HermiteCurve3f curveBetween(const Mesh3f &mesh, std::size_t i, std::size_t j) const
+    HermiteCurve3f curveBetween(const Mesh3f &mesh, const SceneObject &obj, std::size_t i, std::size_t j) const
     {
         if (i > j)
             std::swap(i, j);
-        return {mesh.vertices()[i], mesh.vertices()[j], m_tangent1, m_tangent2};
+        return {mesh.vertices()[i], mesh.vertices()[j], obj.tangent1, obj.tangent2};
     }
 
     void rebuildCurves()
@@ -473,9 +504,10 @@ private:
         for (std::size_t k = 0; k < m_meshes.size(); ++k)
         {
             const Mesh3f &mesh = m_meshes[k];
+            const SceneObject &obj = m_objects[k];
             for (const Edge &e : mesh.edges())
             {
-                std::vector<Vec3f> pts = curveBetween(mesh, e.v1, e.v2).sample(std::size_t(m_curveSegments));
+                std::vector<Vec3f> pts = curveBetween(mesh, obj, e.v1, e.v2).sample(std::size_t(m_curveSegments));
                 for (std::size_t i = 0; i + 1 < pts.size(); ++i)
                 {
                     m_curveLines.push_back(pts[i]);
@@ -483,7 +515,6 @@ private:
                 }
             }
 
-            const SceneObject &obj = m_objects[k];
             const Vec3f size = shapeOf(obj)->boundSize();
             const Rot3f rot = rotatorOf(obj);
 
@@ -519,7 +550,7 @@ private:
             for (std::size_t j = 0; j <= i; ++j)
             {
                 const Vec3f p = lerp(left, right, i == 0 ? 0.0f : float(j) / float(i));
-                const Vec3f world = obj.position + rot.rotateVector(deform(m_faceCurve, size, p));
+                const Vec3f world = obj.position + rot.rotateVector(deform(obj.faceCurve, size, p));
                 row[i].push_back(out.addVertex(world));
             }
         }
@@ -742,6 +773,9 @@ private:
         if (ImGui::CollapsingHeader("Forma", ImGuiTreeNodeFlags_DefaultOpen))
             changed |= obj.drawShapeUI();
 
+        if (ImGui::CollapsingHeader("Hermite", ImGuiTreeNodeFlags_DefaultOpen))
+            changed |= obj.drawHermiteUI();
+
         if (changed)
             rebuild();
 
@@ -768,24 +802,12 @@ private:
             ImGui::Checkbox("Arestas", &m_showEdges);
             ImGui::Checkbox("Vertices", &m_showVertices);
 
-            bool curveChanged = false;
-            if (m_showEdges)
-            {
-                ImGui::Separator();
-                ImGui::Text("Curvas de Hermite (arestas)");
-                curveChanged |= ImGui::DragFloat3("Tangente 1", m_tangent1.data_ptr(), kDragSpeed);
-                curveChanged |= ImGui::DragFloat3("Tangente 2", m_tangent2.data_ptr(), kDragSpeed);
-            }
-            if (m_showFaces)
-            {
-                ImGui::Separator();
-                ImGui::Text("Hermite das faces (por dimensao)");
-                curveChanged |= drawFaceCurveUI();
-            }
             if (m_showEdges || m_showFaces)
-                curveChanged |= ImGui::SliderInt("Segmentos", &m_curveSegments, 1, 64);
-            if (curveChanged)
-                rebuildCurves();
+            {
+                ImGui::Separator();
+                if (ImGui::SliderInt("Segmentos Hermite", &m_curveSegments, 1, 64))
+                    rebuildCurves();
+            }
 
             ImGui::Separator();
             drawColorEdit("Face", m_faceColor);
@@ -809,29 +831,6 @@ private:
             ImGui::Text("Arestas: %zu", edges);
             ImGui::Text("Faces: %zu", faces);
         }
-    }
-
-    bool drawFaceCurveUI()
-    {
-        static constexpr std::array<const char *, 3> kAxes{"Largura (x)", "Altura (y)", "Profundidade (z)"};
-        bool changed = false;
-
-        for (int k = 0; k < 3; ++k)
-        {
-            ImGui::PushID(k);
-            ImGui::TextDisabled("%s", kAxes[static_cast<std::size_t>(k)]);
-            changed |= ImGui::DragFloat3("Inicial", m_faceCurve.t0[k].data_ptr(), 0.01f);
-            changed |= ImGui::DragFloat3("Final", m_faceCurve.t1[k].data_ptr(), 0.01f);
-            ImGui::PopID();
-        }
-
-        if (ImGui::SmallButton("Resetar tangentes das faces"))
-        {
-            m_faceCurve = HermiteVolume{};
-            changed = true;
-        }
-
-        return changed;
     }
 
     bool drawCameraSettingsUI()
