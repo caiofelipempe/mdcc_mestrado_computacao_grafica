@@ -83,7 +83,7 @@
 **Fala (um cartão por vez):**
 - **Analítica:** "Fórmulas de Dill, a partir das derivadas da parametrização."
 - **Discreta:** "Gauss-Bonnet de Kim et al.: déficit angular dividido por um terço da área das faces. Na borda, π no lugar de 2π."
-- **K ≈ 0:** "Perto de curvatura zero, o método troca para um operador de média por ângulos diedros."
+- **K ≈ 0:** "Quando a curvatura gausiana é perto de curvatura zero, o método troca para um operador de média por ângulos diedros."
 - **Erro e passo:** "Erro relativo por nó, média global, e o tamanho muda por um fator empírico."
  
 **Ênfase:** "O operador de Kim é usado sem comparação com alternativas. Na versão paralela de Sombra, o erro global cai de 60,1% para 0,15% em uns quatro passos."
@@ -216,19 +216,22 @@
  
 ---
  
-## Slide 19 · Uma avaliação de estimadores montada com essas peças (1 min)
+# Slide 19 · Uma avaliação de estimadores montada com essas peças (1 min)
  
-**Fala (seguindo as setas):**
-"Superfícies paramétricas com curvatura exata. Malhas do gerador de Siqueira e malhas reais. Os estimadores Meyer, Kim, diedros, Rusinkiewicz e paraboloide. Métricas pontuais e integradas. E o impacto no campo de tamanhos e no laço, além do custo."
+**Fala:**
+"Juntando peças dos trabalhos analisados, dá para montar um experimento completo para testar estimadores de curvatura: superfícies com curvatura exata, de Siqueira; malhas de qualidade variada, de Siqueira e Beaufort; os estimadores de Meyer, Kim, Rusinkiewicz e Magid; as métricas de erro de Magid e Su; e o impacto no tamanho dos triângulos, de Bawin."
  
-**Ênfase:** "O gerador produz a mesma superfície com malhas de qualidade diferente e curvatura exata conhecida. Isso isola o efeito da malha no erro."
+**Ênfase:** "Como o gerador produz a mesma superfície com malhas diferentes, qualquer mudança no erro vem da malha. Os trabalhos já fornecem tudo; só falta montar e rodar a avaliação."
+ 
+**Transição:** "Mas algumas peças exigem cuidado."
+
  
 ---
  
 ## Slide 20 · O que reaproveitar com cuidado (45 s)
  
 **Fala:**
-"A curvatura analítica só existe em superfícies paramétricas: serve para avaliar, não para decidir. O erro relativo explode perto de zero, então é melhor usar erro absoluto e RMSE. Entrada mal resolvida gera curvaturas extremas, como Bawin relata. E os parâmetros dos métodos são calibrados à mão."
+"A curvatura analítica só existe em superfícies paramétricas: serve para avaliar, não para decidir. O erro relativo explode perto de zero, então é melhor usar erro absoluto e RMSE(raiz do erro quadrático médio). Entrada mal resolvida gera curvaturas extremas, como Bawin relata. E os parâmetros dos métodos são calibrados à mão."
  
 **Transição:** "A partir daí, sugestões de pesquisa."
  
