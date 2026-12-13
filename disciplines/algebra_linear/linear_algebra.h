@@ -217,3 +217,53 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps);
 // Householder + QR: tridiagonaliza com Householder e aplica QR implícito com
 // deslocamento de Wilkinson e deflação na tridiagonal. Só para simétricas.
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter);
+
+// ---------------------------------------------------------------------------
+// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias
+// ---------------------------------------------------------------------------
+
+#define SEED 42u          // semente do rand(): o relatório é reproduzível
+#define VALUE_MIN (-10.0) // elementos sorteados uniformemente em [VALUE_MIN, VALUE_MAX]
+#define VALUE_MAX 10.0
+#define TOL 1e-10         // tolerância dos critérios de parada
+#define MAX_ITER 20000    // limite de iterações (potência, potência inversa, QR, Householder+QR)
+#define MAX_SWEEPS 100    // limite de varreduras do Jacobi
+
+#define MAX_SIZES 32
+
+#define REPORT_FILE "relatório.txt" // arquivo onde o relatório é gravado
+
+#define N_FULL 3               // métodos que calculam todos os autopares
+#define N_METHODS (N_FULL + 2) // + potência e potência inversa
+
+// Uma linha do resumo final.
+typedef struct
+{
+    const char *name;
+    bool ok; // o método rodou (false: erro de alocação ou matriz inválida)
+    bool converged;
+    int iterations;
+    double ms;
+    double error;    // diferença máxima para os autovalores de referência
+    double residual; // maior ‖A·v − λ·v‖
+} Row;
+
+typedef struct
+{
+    size_t n;
+    Row rows[N_METHODS];
+} CaseSummary;
+
+// Lê os tamanhos da linha de comando (ou usa os padrões 3, 5 e 10) em sizes
+// (até MAX_SIZES). Retorna quantos foram lidos, ou 0 se algum for inválido.
+size_t parse_sizes(int argc, char **argv, size_t *sizes);
+
+// Imprime o cabeçalho do relatório (parâmetros e critérios).
+void print_report_header(void);
+
+// Roda todos os métodos numa matriz simétrica aleatória n×n e imprime o relatório.
+// Preenche summary; retorna false se a matriz ou o método de referência falhar.
+bool run_case(size_t n, CaseSummary *summary);
+
+// Imprime a tabela de resumo de todos os casos.
+void print_summary(const CaseSummary *cases, size_t count);
