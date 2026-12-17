@@ -364,6 +364,8 @@ Para cada método, o relatório imprime:
 
 Para a potência e a inversa, imprime também $A v$ e $\lambda v$ lado a lado.
 
+Erros, resíduos e $\lambda$ saem em notação decimal com a **precisão máxima** do `double` (17 algarismos significativos). Nas tabelas dos slides, eles aparecem arredondados.
+
 ---
 
 <!-- _class: code -->
@@ -435,6 +437,30 @@ O relatório é gravado em `relatório.txt`.
 
 ---
 
+<!-- _class: code -->
+
+# Saída do relatório: precisão máxima
+
+```text
+  >> Iteracao QR                                  (caso 3x3)
+  convergiu            : sim
+  iteracoes            : 36
+  max ||Av - lambda v||: 0.0000000007879510394774354
+  max |V^T V - I|      : 0.0000000000000042188474935755949
+  max |lambda - exato| : 0.000000000000033750779948604759
+  max ||v - v_exato||  : 0.000000000057074899058877469
+
+  >> Potencia (maior |lambda|)
+  lambda               : -9.5015212984297044
+  lambda (exato)       : -9.5015212984297062
+  |lambda - exato|     : 0.0000000000000017763568394002505
+```
+
+- 17 algarismos significativos, sem expoente e sem zeros à direita
+- Só os ~16 primeiros são exatos: os últimos são ruído da representação binária
+
+---
+
 # Caso 3×3: autopares sorteados
 
 $$\lambda = (-9.502,\; -2.700,\; 5.308)$$
@@ -460,9 +486,9 @@ Os três métodos completos recuperam $V = Q$ até a 5ª casa decimal impressa.
 
 | Método | Iter. | Tempo (ms) | Erro $\lambda$ | Erro $v$ | Resíduo |
 |---|---:|---:|---:|---:|---:|
-| Iteração QR | 36 | 0.010 | 3.4e-14 | 5.7e-11 | 7.9e-10 |
-| Jacobi | 3 | 0.001 | 3.6e-15 | 4.2e-16 | 7.6e-15 |
-| Householder | 4 | 0.007 | 1.8e-15 | 3.5e-16 | 3.3e-15 |
+| Iteração QR | 36 | 0.009 | 3.4e-14 | 5.7e-11 | 7.9e-10 |
+| Jacobi | 3 | 0.002 | 3.6e-15 | 4.2e-16 | 7.6e-15 |
+| Householder | 4 | 0.004 | 1.8e-15 | 3.5e-16 | 3.3e-15 |
 | Potência | 42 | 0.002 | 1.8e-15 | 4.2e-11 | 6.3e-10 |
 | Inversa | 38 | 0.002 | 8.9e-16 | 2.6e-11 | 2.1e-10 |
 
@@ -477,7 +503,7 @@ $\lambda = (-3.029,\; 0.344,\; 7.773,\; 8.271,\; 9.671)$
 | Iteração QR | 340 | 0.202 | 6.8e-14 | 2.0e-09 | 1.0e-09 |
 | Jacobi | 4 | 0.002 | 7.1e-15 | 7.9e-13 | 5.9e-12 |
 | Householder | 8 | 0.003 | 1.2e-14 | 2.5e-12 | 2.7e-12 |
-| Potência | 149 | 0.008 | 3.6e-15 | 6.5e-10 | 9.1e-10 |
+| Potência | 149 | 0.007 | 3.6e-15 | 6.5e-10 | 9.1e-10 |
 | Inversa | 13 | 0.002 | 4.4e-16 | 1.7e-11 | 5.6e-11 |
 
 ---
@@ -486,11 +512,11 @@ $\lambda = (-3.029,\; 0.344,\; 7.773,\; 8.271,\; 9.671)$
 
 | Método | Iter. | Tempo (ms) | Erro $\lambda$ | Erro $v$ | Resíduo |
 |---|---:|---:|---:|---:|---:|
-| Iteração QR | **468** | **1.299** | 3.8e-14 | 5.2e-09 | 1.2e-09 |
-| Jacobi | 5 | 0.010 | 1.4e-14 | 6.4e-11 | 2.7e-10 |
+| Iteração QR | **468** | **1.349** | 3.8e-14 | 5.2e-09 | 1.2e-09 |
+| Jacobi | 5 | 0.011 | 1.4e-14 | 6.4e-11 | 2.7e-10 |
 | Householder | 15 | 0.007 | 1.4e-14 | 3.6e-09 | 8.2e-10 |
-| Potência | 206 | 0.034 | 0.0 | 9.7e-10 | 8.8e-10 |
-| Inversa | 382 | 0.089 | 1.1e-16 | 7.9e-11 | 9.5e-11 |
+| Potência | 206 | 0.027 | 0.0 | 9.7e-10 | 8.8e-10 |
+| Inversa | 382 | 0.075 | 1.1e-16 | 7.9e-11 | 9.5e-11 |
 
 Todos os métodos **convergiram** em todos os casos.
 
