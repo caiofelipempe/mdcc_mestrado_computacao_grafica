@@ -182,6 +182,67 @@ Matrix *matrix_random_orthogonal(size_t n)
     return q;
 }
 
+Matrix *matrix_from_eigen(const Matrix *q, const double *values)
+{
+    const size_t n = q->rows;
+    Matrix *a = matrix_create(n, n);
+    if (!a)
+        return NULL;
+
+    // a(i, j) = Σₖ q(i, k)·λₖ·q(j, k)
+    for (size_t i = 0; i < n; ++i)
+        for (size_t j = i; j < n; ++j)
+        {
+            double s = 0.0;
+            for (size_t k = 0; k < n; ++k)
+                s += matrix_get(q, i, k) * values[k] * matrix_get(q, j, k);
+            matrix_set(a, i, j, s);
+            matrix_set(a, j, i, s);
+        }
+    return a;
+}
+
+Matrix *matrix_random_symmetric_from_eigen(size_t n, double lo, double hi, double *values,
+                                           Matrix **vectors)
+{
+    // Autovetores: as colunas de uma ortogonal aleatória.
+    Matrix *q = matrix_random_orthogonal(n);
+    if (!q)
+        return NULL;
+
+    // Autovalores: sorteados e ordenados de forma crescente (inserção).
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double x = random_uniform(lo, hi);
+        size_t k = i;
+        for (; k > 0 && values[k - 1] > x; --k)
+            values[k] = values[k - 1];
+        values[k] = x;
+    }
+
+    // Mesma convenção de sinal dos métodos: componente de maior módulo positiva.
+    for (size_t j = 0; j < n; ++j)
+    {
+        size_t k = 0;
+        for (size_t i = 1; i < n; ++i)
+            if (fabs(matrix_get(q, i, j)) > fabs(matrix_get(q, k, j)))
+                k = i;
+        if (matrix_get(q, k, j) < 0.0)
+            for (size_t i = 0; i < n; ++i)
+                matrix_set(q, i, j, -matrix_get(q, i, j));
+    }
+
+    Matrix *a = matrix_from_eigen(q, values);
+    if (!a)
+    {
+        matrix_destroy(q);
+        return NULL;
+    }
+
+    *vectors = q;
+    return a;
+}
+
 // ---------------------------------------------------------------------------
 // Verificações
 // ---------------------------------------------------------------------------
@@ -1291,8 +1352,6 @@ static const FullMethodInfo FULL_METHODS[N_FULL] = {
     {"Jacobi", eigen_jacobi, MAX_SWEEPS},
     {"Householder", eigen_householder_qr, MAX_ITER},
 };
-
-#define REFERENCE 2 // índice em FULL_METHODS usado como referência dos autovalores
 // ---------------------------------------------------------------------------
 // Impressão
 // ---------------------------------------------------------------------------
@@ -1388,8 +1447,27 @@ static double orthogonality_error(const Matrix *v)
 // Um caso n×n
 // ---------------------------------------------------------------------------
 
+// ‖v − s·q_j‖, com s = ±1 escolhido pelo sinal de vᵀ·q_j (o autovetor só é definido a
+// menos do sinal).
+static double vector_error(const double *v, const Matrix *q, size_t j)
+{
+    const size_t n = q->rows;
+    double dot = 0.0;
+    for (size_t i = 0; i < n; ++i)
+        dot += v[i] * matrix_get(q, i, j);
+    const double s = (dot >= 0.0) ? 1.0 : -1.0;
+
+    double e = 0.0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const double d = v[i] - s * matrix_get(q, i, j);
+        e += d * d;
+    }
+    return sqrt(e);
+}
+
 static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDecomposition *d,
-                        const double *ref, double ms, Row *row)
+                        const double *exact, const Matrix *q, double ms, Row *row)
 {
     const size_t n = a->rows;
     *row = (Row){.name = m->name, .ms = ms};
@@ -1406,16 +1484,27 @@ static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDec
     row->iterations = d->iterations;
     row->residual = eigen_decomposition_residual(a, d);
     row->error = 0.0;
-    for (size_t i = 0; i < n; ++i)
-        row->error = fmax(row->error, fabs(d->values[i] - ref[i]));
+    row->vec_error = 0.0;
+    double *col = malloc(n * sizeof *col);
+    for (size_t j = 0; j < n; ++j)
+    {
+        row->error = fmax(row->error, fabs(d->values[j] - exact[j]));
+        if (col)
+        {
+            for (size_t i = 0; i < n; ++i)
+                col[i] = matrix_get(d->vectors, i, j);
+            row->vec_error = fmax(row->vec_error, vector_error(col, q, j));
+        }
+    }
+    free(col);
 
     printf("  convergiu            : %s\n", d->converged ? "sim" : "NAO");
     printf("  %-21s: %d\n", m->run == eigen_jacobi ? "varreduras" : "iteracoes", d->iterations);
     printf("  tempo                : %.3f ms\n", ms);
     printf("  max ||Av - lambda v||: %.3e\n", row->residual);
     printf("  max |V^T V - I|      : %.3e\n", orthogonality_error(d->vectors));
-    if (m != &FULL_METHODS[REFERENCE])
-        printf("  max |lambda - ref|   : %.3e\n", row->error);
+    printf("  max |lambda - exato| : %.3e\n", row->error);
+    printf("  max ||v - v_exato||  : %.3e\n", row->vec_error);
     print_values("autovalores", d->values, n);
     printf("  V (autovetores nas colunas):\n");
     print_matrix_indented(d->vectors);
@@ -1423,8 +1512,8 @@ static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDec
     print_pairs(d->values, d->vectors);
 }
 
-static void report_pair(const Matrix *a, const char *name, const EigenPair *p, double expected,
-                        double ms, Row *row)
+static void report_pair(const Matrix *a, const char *name, const EigenPair *p,
+                        const double *exact, const Matrix *q, size_t j, double ms, Row *row)
 {
     *row = (Row){.name = name, .ms = ms};
 
@@ -1439,14 +1528,16 @@ static void report_pair(const Matrix *a, const char *name, const EigenPair *p, d
     row->converged = p->converged;
     row->iterations = p->iterations;
     row->residual = p->residual;
-    row->error = fabs(p->value - expected);
+    row->error = fabs(p->value - exact[j]);
+    row->vec_error = vector_error(p->vector, q, j);
 
     printf("  convergiu            : %s\n", p->converged ? "sim" : "NAO");
     printf("  iteracoes            : %d\n", p->iterations);
     printf("  tempo                : %.3f ms\n", ms);
     printf("  lambda               : %.12f\n", p->value);
-    printf("  lambda (referencia)  : %.12f\n", expected);
-    printf("  |lambda - ref|       : %.3e\n", row->error);
+    printf("  lambda (exato)       : %.12f\n", exact[j]);
+    printf("  |lambda - exato|     : %.3e\n", row->error);
+    printf("  ||v - v_exato||      : %.3e\n", row->vec_error);
     printf("  ||Av - lambda v||    : %.3e\n", p->residual);
     print_values("autovetor v", p->vector, p->n);
 
@@ -1473,46 +1564,34 @@ bool run_case(size_t n, CaseSummary *summary)
     printf("CASO %zux%zu\n", n, n);
     rule('=');
 
-    Matrix *a = matrix_random_symmetric(n, VALUE_MIN, VALUE_MAX);
+    // Autopares sorteados primeiro; a matriz é montada a partir deles: A = Q·Λ·Qᵀ.
+    double *exact = malloc(n * sizeof *exact);
+    Matrix *q = NULL;
+    Matrix *a = exact ? matrix_random_symmetric_from_eigen(n, VALUE_MIN, VALUE_MAX, exact, &q)
+                      : NULL;
     if (!a)
+    {
+        free(exact);
         return false;
+    }
 
-    printf("  A:\n");
+    printf("  Autovalores sorteados (exatos, crescente):\n");
+    print_values("lambda", exact, n);
+    printf("  Q (autovetores sorteados nas colunas):\n");
+    print_matrix_indented(q);
+    printf("  A = Q * diag(lambda) * Q^T:\n");
     print_matrix_indented(a);
     printf("  simetrica? %s\n", matrix_is_symmetric(a, 0.0) ? "sim" : "nao");
 
-    // Métodos completos. A referência roda primeiro para servir de comparação aos demais.
-    EigenDecomposition decomp[N_FULL] = {0};
-    double ms[N_FULL] = {0};
-    for (size_t k = 0; k < N_FULL; ++k)
-    {
-        const clock_t start = clock();
-        decomp[k] = FULL_METHODS[k].run(a, TOL, FULL_METHODS[k].max_iter);
-        ms[k] = elapsed_ms(start);
-    }
-
-    const EigenDecomposition *ref = &decomp[REFERENCE];
-    if (!ref->values)
-    {
-        printf("  ERRO: o metodo de referencia (%s) falhou\n", FULL_METHODS[REFERENCE].name);
-        for (size_t k = 0; k < N_FULL; ++k)
-            eigen_decomposition_destroy(&decomp[k]);
-        matrix_destroy(a);
-        return false;
-    }
-
-    // Maior e menor |λ| da referência, esperados na potência e na potência inversa.
+    // Maior e menor |λ|, esperados na potência e na potência inversa.
     size_t imax = 0, imin = 0;
     for (size_t i = 1; i < n; ++i)
     {
-        if (fabs(ref->values[i]) > fabs(ref->values[imax]))
+        if (fabs(exact[i]) > fabs(exact[imax]))
             imax = i;
-        if (fabs(ref->values[i]) < fabs(ref->values[imin]))
+        if (fabs(exact[i]) < fabs(exact[imin]))
             imin = i;
     }
-
-    printf("\n  Espectro de referencia (%s, crescente):\n", FULL_METHODS[REFERENCE].name);
-    print_values("lambda", ref->values, n);
 
     // Razões que governam a convergência da potência (|λ₂/λ₁|) e da inversa (|λₙ/λₙ₋₁|).
     if (n > 1)
@@ -1521,19 +1600,28 @@ bool run_case(size_t n, CaseSummary *summary)
         for (size_t i = 0; i < n; ++i)
         {
             if (i != imax)
-                second_max = fmax(second_max, fabs(ref->values[i]));
+                second_max = fmax(second_max, fabs(exact[i]));
             if (i != imin)
-                second_min = fmin(second_min, fabs(ref->values[i]));
+                second_min = fmin(second_min, fabs(exact[i]));
         }
         printf("  razao de convergencia potencia |l2/l1|          = %.4f\n",
-               second_max / fabs(ref->values[imax]));
+               second_max / fabs(exact[imax]));
         printf("  razao de convergencia inversa  |l_n/l_(n-1)|    = %.4f\n",
-               fabs(ref->values[imin]) / second_min);
+               fabs(exact[imin]) / second_min);
     }
 
+    // Métodos completos.
     for (size_t k = 0; k < N_FULL; ++k)
-        report_full(a, &FULL_METHODS[k], &decomp[k], ref->values, ms[k], &summary->rows[k]);
+    {
+        const clock_t start = clock();
+        EigenDecomposition d = FULL_METHODS[k].run(a, TOL, FULL_METHODS[k].max_iter);
+        const double ms = elapsed_ms(start);
 
+        report_full(a, &FULL_METHODS[k], &d, exact, q, ms, &summary->rows[k]);
+        eigen_decomposition_destroy(&d);
+    }
+
+    // Potência e potência inversa.
     clock_t start = clock();
     EigenPair pw = eigen_power(a, NULL, TOL, MAX_ITER);
     double pw_ms = elapsed_ms(start);
@@ -1542,17 +1630,17 @@ bool run_case(size_t n, CaseSummary *summary)
     EigenPair inv = eigen_inverse_power(a, 0.0, NULL, TOL, MAX_ITER);
     double inv_ms = elapsed_ms(start);
 
-    report_pair(a, "Potencia (maior |lambda|)", &pw, ref->values[imax], pw_ms,
+    report_pair(a, "Potencia (maior |lambda|)", &pw, exact, q, imax, pw_ms,
                 &summary->rows[N_FULL]);
-    report_pair(a, "Potencia inversa, sigma = 0 (menor |lambda|)", &inv, ref->values[imin], inv_ms,
+    report_pair(a, "Potencia inversa, sigma = 0 (menor |lambda|)", &inv, exact, q, imin, inv_ms,
                 &summary->rows[N_FULL + 1]);
     printf("\n");
 
     eigen_pair_destroy(&pw);
     eigen_pair_destroy(&inv);
-    for (size_t k = 0; k < N_FULL; ++k)
-        eigen_decomposition_destroy(&decomp[k]);
     matrix_destroy(a);
+    matrix_destroy(q);
+    free(exact);
     return true;
 }
 
@@ -1561,8 +1649,8 @@ void print_summary(const CaseSummary *cases, size_t count)
     rule('=');
     printf("RESUMO\n");
     rule('=');
-    printf("%-7s %-46s %-5s %8s %10s %12s %12s\n", "n", "metodo", "conv", "iter", "tempo(ms)",
-           "erro lambda", "residuo");
+    printf("%-7s %-46s %-5s %8s %10s %12s %12s %12s\n", "n", "metodo", "conv", "iter",
+           "tempo(ms)", "erro lambda", "erro v", "residuo");
     rule('-');
 
     for (size_t c = 0; c < count; ++c)
@@ -1579,14 +1667,9 @@ void print_summary(const CaseSummary *cases, size_t count)
                 continue;
             }
 
-            char error[16];
-            if (k == REFERENCE)
-                snprintf(error, sizeof error, "(ref)");
-            else
-                snprintf(error, sizeof error, "%.2e", r->error);
-
-            printf("%-7s %-46s %-5s %8d %10.3f %12s %12.2e\n", k == 0 ? size : "", r->name,
-                   r->converged ? "sim" : "NAO", r->iterations, r->ms, error, r->residual);
+            printf("%-7s %-46s %-5s %8d %10.3f %12.2e %12.2e %12.2e\n", k == 0 ? size : "",
+                   r->name, r->converged ? "sim" : "NAO", r->iterations, r->ms, r->error,
+                   r->vec_error, r->residual);
         }
         if (c + 1 < count)
             rule('-');
@@ -1623,10 +1706,11 @@ size_t parse_sizes(int argc, char **argv, size_t *sizes)
 void print_report_header(void)
 {
     printf("RELATORIO — AUTOVALORES E AUTOVETORES DE MATRIZES SIMETRICAS ALEATORIAS\n");
-    printf("Elementos uniformes em [%.1f, %.1f], semente %u\n", VALUE_MIN, VALUE_MAX, SEED);
+    printf("A = Q * diag(lambda) * Q^T: Q ortogonal aleatoria (autovetores),\n");
+    printf("autovalores uniformes em [%.1f, %.1f], semente %u\n", VALUE_MIN, VALUE_MAX, SEED);
     printf("Tolerancia %.0e; ate %d iteracoes (%d varreduras no Jacobi)\n", TOL, MAX_ITER,
            MAX_SWEEPS);
     printf("Criterios: potencia/inversa  ||Av - lambda v|| <= tol * max(1, |lambda|)\n");
     printf("           QR/Jacobi/Householder+QR  fora da diagonal <= tol * ||A||_F\n");
-    printf("Referencia dos autovalores: %s\n\n", FULL_METHODS[REFERENCE].name);
+    printf("Erros medidos em relacao aos autopares exatos (os sorteados)\n\n");
 }

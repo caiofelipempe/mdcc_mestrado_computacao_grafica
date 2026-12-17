@@ -76,6 +76,19 @@ Matrix *matrix_random_symmetric(size_t n, double lo, double hi);
 // aplicado às colunas de uma matriz aleatória.
 Matrix *matrix_random_orthogonal(size_t n);
 
+// A = Q·Λ·Qᵀ = Σ λₖ·qₖ·qₖᵀ, com Λ = diag(values). Se q for ortogonal, A é simétrica e
+// (values[k], coluna k de q) são os seus autopares. Só o triângulo superior é calculado
+// e espelhado, para A sair exatamente simétrica.
+Matrix *matrix_from_eigen(const Matrix *q, const double *values);
+
+// Simétrica n×n com autopares conhecidos: sorteia os autovetores (Q ortogonal aleatória)
+// e os autovalores (uniformes em [lo, hi]) e monta A = Q·Λ·Qᵀ.
+// Saídas: values (n elementos, alocado por quem chama) em ordem crescente e *vectors = Q,
+// com a coluna k sendo o autovetor de values[k], unitário e com a componente de maior
+// módulo positiva (a mesma convenção dos métodos de autovalor).
+Matrix *matrix_random_symmetric_from_eigen(size_t n, double lo, double hi, double *values,
+                                           Matrix **vectors);
+
 // ---------------------------------------------------------------------------
 // Verificações. tol é a tolerância absoluta para considerar um valor zero
 // (use 0 para exigir igualdade exata).
@@ -219,11 +232,12 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps);
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter);
 
 // ---------------------------------------------------------------------------
-// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias
+// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias,
+// geradas a partir de autovetores e autovalores sorteados (A = Q·Λ·Qᵀ)
 // ---------------------------------------------------------------------------
 
 #define SEED 42u          // semente do rand(): o relatório é reproduzível
-#define VALUE_MIN (-10.0) // elementos sorteados uniformemente em [VALUE_MIN, VALUE_MAX]
+#define VALUE_MIN (-10.0) // autovalores sorteados uniformemente em [VALUE_MIN, VALUE_MAX]
 #define VALUE_MAX 10.0
 #define TOL 1e-10         // tolerância dos critérios de parada
 #define MAX_ITER 20000    // limite de iterações (potência, potência inversa, QR, Householder+QR)
@@ -244,8 +258,9 @@ typedef struct
     bool converged;
     int iterations;
     double ms;
-    double error;    // diferença máxima para os autovalores de referência
-    double residual; // maior ‖A·v − λ·v‖
+    double error;     // maior |λ − λ_exato|
+    double vec_error; // maior ‖v − v_exato‖
+    double residual;  // maior ‖A·v − λ·v‖
 } Row;
 
 typedef struct
@@ -261,8 +276,9 @@ size_t parse_sizes(int argc, char **argv, size_t *sizes);
 // Imprime o cabeçalho do relatório (parâmetros e critérios).
 void print_report_header(void);
 
-// Roda todos os métodos numa matriz simétrica aleatória n×n e imprime o relatório.
-// Preenche summary; retorna false se a matriz ou o método de referência falhar.
+// Gera uma matriz simétrica n×n a partir de autopares aleatórios, roda todos os métodos,
+// compara com os autopares exatos e imprime o relatório. Preenche summary; retorna false
+// se a matriz não puder ser gerada.
 bool run_case(size_t n, CaseSummary *summary);
 
 // Imprime a tabela de resumo de todos os casos.
