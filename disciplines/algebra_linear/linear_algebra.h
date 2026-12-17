@@ -76,18 +76,30 @@ Matrix *matrix_random_symmetric(size_t n, double lo, double hi);
 // aplicado às colunas de uma matriz aleatória.
 Matrix *matrix_random_orthogonal(size_t n);
 
-// A = Q·Λ·Qᵀ = Σ λₖ·qₖ·qₖᵀ, com Λ = diag(values). Se q for ortogonal, A é simétrica e
-// (values[k], coluna k de q) são os seus autopares. Só o triângulo superior é calculado
-// e espelhado, para A sair exatamente simétrica.
-Matrix *matrix_from_eigen(const Matrix *q, const double *values);
+// Matriz a partir dos autopares: os autovetores nas colunas e os autovalores em values.
+//
+// matrix_symmetric_from_eigen: A = Q·Λ·Qᵀ = Σ λₖ·qₖ·qₖᵀ. Sai sempre exatamente simétrica
+// (só o triângulo superior é calculado e espelhado). Os autopares de A são
+// (values[k], coluna k de q) somente se q for ortogonal.
+Matrix *matrix_symmetric_from_eigen(const Matrix *q, const double *values);
 
-// Simétrica n×n com autopares conhecidos: sorteia os autovetores (Q ortogonal aleatória)
-// e os autovalores (uniformes em [lo, hi]) e monta A = Q·Λ·Qᵀ.
-// Saídas: values (n elementos, alocado por quem chama) em ordem crescente e *vectors = Q,
-// com a coluna k sendo o autovetor de values[k], unitário e com a componente de maior
-// módulo positiva (a mesma convenção dos métodos de autovalor).
+// matrix_from_eigen: A = X·Λ·X⁻¹, com X qualquer matriz inversível. Os autopares de A são
+// (values[k], coluna k de x), mas A em geral NÃO é simétrica (os autovetores não são
+// ortogonais). NULL se x for singular.
+Matrix *matrix_from_eigen(const Matrix *x, const double *values);
+
+// Versões aleatórias: sorteiam os autovetores e os autovalores (uniformes em [lo, hi])
+// e montam a matriz. Saídas: values (n elementos, alocado por quem chama) em ordem
+// crescente e *vectors com a coluna k sendo o autovetor de values[k], unitário e com a
+// componente de maior módulo positiva (a mesma convenção dos métodos de autovalor).
+
+// Simétrica: autovetores = colunas de uma ortogonal aleatória; A = Q·Λ·Qᵀ.
 Matrix *matrix_random_symmetric_from_eigen(size_t n, double lo, double hi, double *values,
                                            Matrix **vectors);
+
+// Geral: autovetores = colunas de uma matriz aleatória; A = X·Λ·X⁻¹ (não simétrica).
+Matrix *matrix_random_from_eigen(size_t n, double lo, double hi, double *values,
+                                 Matrix **vectors);
 
 // ---------------------------------------------------------------------------
 // Verificações. tol é a tolerância absoluta para considerar um valor zero
@@ -232,12 +244,11 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps);
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter);
 
 // ---------------------------------------------------------------------------
-// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias,
-// geradas a partir de autovetores e autovalores sorteados (A = Q·Λ·Qᵀ)
+// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias
 // ---------------------------------------------------------------------------
 
 #define SEED 42u          // semente do rand(): o relatório é reproduzível
-#define VALUE_MIN (-10.0) // autovalores sorteados uniformemente em [VALUE_MIN, VALUE_MAX]
+#define VALUE_MIN (-10.0) // autovalores (ou elementos) uniformes em [VALUE_MIN, VALUE_MAX]
 #define VALUE_MAX 10.0
 #define TOL 1e-10         // tolerância dos critérios de parada
 #define MAX_ITER 20000    // limite de iterações (potência, potência inversa, QR, Householder+QR)
@@ -258,8 +269,8 @@ typedef struct
     bool converged;
     int iterations;
     double ms;
-    double error;     // maior |λ − λ_exato|
-    double vec_error; // maior ‖v − v_exato‖
+    double error;     // maior |λ − λ_ref| (exato ou Householder, conforme a geração)
+    double vec_error; // maior ‖v − v_ref‖
     double residual;  // maior ‖A·v − λ·v‖
 } Row;
 
@@ -269,17 +280,25 @@ typedef struct
     Row rows[N_METHODS];
 } CaseSummary;
 
-// Lê os tamanhos da linha de comando (ou usa os padrões 3, 5 e 10) em sizes
-// (até MAX_SIZES). Retorna quantos foram lidos, ou 0 se algum for inválido.
-size_t parse_sizes(int argc, char **argv, size_t *sizes);
+// Como as matrizes de teste são geradas.
+typedef enum
+{
+    GEN_FROM_EIGEN, // sorteia autovetores e autovalores e monta A = Q·Λ·Qᵀ (autopares exatos)
+    GEN_DIRECT,     // sorteia os elementos de A; a referência é o Householder
+} Generation;
+
+// Lê os argumentos: tamanhos (padrão 3, 5 e 10; até MAX_SIZES) em sizes e, com
+// --direta (ou -d), gen = GEN_DIRECT (padrão GEN_FROM_EIGEN). Retorna quantos tamanhos
+// foram lidos, ou 0 se algum argumento for inválido.
+size_t parse_args(int argc, char **argv, size_t *sizes, Generation *gen);
 
 // Imprime o cabeçalho do relatório (parâmetros e critérios).
-void print_report_header(void);
+void print_report_header(Generation gen);
 
-// Gera uma matriz simétrica n×n a partir de autopares aleatórios, roda todos os métodos,
-// compara com os autopares exatos e imprime o relatório. Preenche summary; retorna false
-// se a matriz não puder ser gerada.
-bool run_case(size_t n, CaseSummary *summary);
+// Gera uma matriz simétrica n×n conforme gen, roda todos os métodos, compara com os
+// autopares de referência e imprime o relatório. Preenche summary; retorna false se a
+// matriz (ou a referência) não puder ser gerada.
+bool run_case(size_t n, Generation gen, CaseSummary *summary);
 
 // Imprime a tabela de resumo de todos os casos.
 void print_summary(const CaseSummary *cases, size_t count);

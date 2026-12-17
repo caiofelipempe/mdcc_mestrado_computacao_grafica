@@ -93,7 +93,7 @@ Métodos: **Potência**, **Potência inversa**, **Iteração QR**, **Jacobi** e 
 
 # Objetivo
 
-- Implementar, do zero e em C puro, os métodos clássicos para calcular **autopares** $(\lambda, v)$ com $A v = \lambda v$
+- Implementar os métodos clássicos para calcular **autopares** $(\lambda, v)$ com $A v = \lambda v$
 - Testá-los em matrizes simétricas de tamanhos 3, 5 e 10, **geradas a partir de autopares sorteados**
 - Comparar os métodos em:
   - **convergência**: se convergiu e em quantas iterações
@@ -121,14 +121,14 @@ $$A = Q \Lambda Q^T = \sum_{k=1}^{n} \lambda_k \, q_k q_k^T$$
 2. **Autovalores**: uniformes em $[-10, 10]$, em ordem crescente
 3. **Matriz**: $A = Q \Lambda Q^T$, que é **sempre simétrica** e tem exatamente esses autopares
 
-> Agora existe um **gabarito**: cada método é comparado com os autopares exatos.
+> Existe um **gabarito**: cada método é comparado com os autopares exatos.
 
 ---
 
 # Geração no código
 
 ```c
-Matrix *matrix_from_eigen(const Matrix *q, const double *values)
+Matrix *matrix_symmetric_from_eigen(const Matrix *q, const double *values)
 {
     ...
     // a(i, j) = Σₖ q(i, k)·λₖ·q(j, k)
@@ -145,7 +145,7 @@ Matrix *matrix_from_eigen(const Matrix *q, const double *values)
 }
 ```
 
-`matrix_random_symmetric_from_eigen` sorteia $Q$ e $\lambda$, fixa o sinal das colunas de $Q$ (a mesma convenção dos métodos) e chama `matrix_from_eigen`.
+`matrix_random_symmetric_from_eigen` sorteia $Q$ e $\lambda$, fixa o sinal das colunas de $Q$ (a mesma convenção dos métodos) e chama `matrix_symmetric_from_eigen`.
 
 ---
 
@@ -374,18 +374,19 @@ Para a potência e a inversa, imprime também $A v$ e $\lambda v$ lado a lado.
 int main(int argc, char **argv)
 {
     size_t sizes[MAX_SIZES];
-    const size_t count = parse_sizes(argc, argv, sizes);   // padrão: 3, 5, 10
+    Generation gen;                                        // autopares ou --direta
+    const size_t count = parse_args(argc, argv, sizes, &gen);  // padrão: 3, 5, 10
     if (count == 0)
         return 1;
 
     freopen(REPORT_FILE, "w", stdout);                     // saída → relatório.txt
     srand(SEED);                                           // semente 42: reproduzível
-    print_report_header();
+    print_report_header(gen);
 
     CaseSummary cases[MAX_SIZES];
     size_t done = 0;
     for (size_t i = 0; i < count; ++i)
-        if (run_case(sizes[i], &cases[done]))              // um caso n×n
+        if (run_case(sizes[i], gen, &cases[done]))         // um caso n×n
             ++done;
 
     print_summary(cases, done);
@@ -422,9 +423,13 @@ int main(int argc, char **argv)
 
 ```bash
 cmake -B build && cmake --build build
-./build/algebra_linear          # tamanhos padrão
-./build/algebra_linear 4 8 20   # tamanhos escolhidos
+./build/algebra_linear              # tamanhos padrão
+./build/algebra_linear 4 8 20       # tamanhos escolhidos
+./build/algebra_linear --direta     # elementos sorteados diretamente
 ```
+
+- **Padrão**: $A = Q \Lambda Q^T$ a partir de autopares sorteados; erros medidos contra os **exatos**
+- **`--direta`**: elementos de $A$ sorteados em $[-10, 10]$; sem gabarito, a referência é o **Householder**
 
 O relatório é gravado em `relatório.txt`.
 
