@@ -276,7 +276,7 @@ typedef struct
 
 typedef struct
 {
-    size_t n;
+    char label[32]; // primeira coluna do resumo: "3x3", "4x4 zero"...
     Row rows[N_METHODS];
 } CaseSummary;
 
@@ -299,6 +299,14 @@ void print_report_header(Generation gen);
 // autopares de referência e imprime o relatório. Preenche summary; retorna false se a
 // matriz (ou a referência) não puder ser gerada.
 bool run_case(size_t n, Generation gen, CaseSummary *summary);
+
+// Casos especiais: autovalores escolhidos (zero, repetidos, módulos iguais...) que levam
+// os métodos a situações de exceção. A = Q·Λ·Qᵀ com Q ortogonal aleatória.
+#define N_SPECIAL 4 // quantidade de casos especiais
+#define SPECIAL_N 4 // tamanho das matrizes dos casos especiais
+
+// Roda o caso especial de índice index (0 a N_SPECIAL − 1), como run_case.
+bool run_special_case(size_t index, CaseSummary *summary);
 
 // Imprime a tabela de resumo de todos os casos.
 void print_summary(const CaseSummary *cases, size_t count);

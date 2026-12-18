@@ -9,6 +9,9 @@
 // Sem --direta, cada matriz é gerada a partir de autovetores e autovalores sorteados
 // (A = Q·Λ·Qᵀ) e os erros são medidos em relação a esses valores exatos.
 //
+// Depois dos casos aleatórios, o relatório sempre inclui os casos especiais 4×4, com
+// autovalores escolhidos para provocar exceções: zero, repetidos, módulos iguais.
+//
 // O relatório é gravado em REPORT_FILE (relatório.txt, na pasta onde o programa roda).
 //
 // Os demais parâmetros (semente, tolerância, limites de iteração, intervalo dos valores
@@ -36,15 +39,20 @@ int main(int argc, char **argv)
     srand(SEED);
     print_report_header(gen);
 
-    CaseSummary cases[MAX_SIZES];
+    CaseSummary cases[MAX_SIZES + N_SPECIAL];
     size_t done = 0;
     for (size_t i = 0; i < count; ++i)
         if (run_case(sizes[i], gen, &cases[done]))
+            ++done;
+
+    // Casos especiais: autovalores zero, repetidos ou de mesmo módulo.
+    for (size_t i = 0; i < N_SPECIAL; ++i)
+        if (run_special_case(i, &cases[done]))
             ++done;
 
     print_summary(cases, done);
     fclose(stdout);
 
     fprintf(stderr, "relatorio gravado em %s\n", REPORT_FILE);
-    return done == count ? 0 : 1;
+    return done == count + N_SPECIAL ? 0 : 1;
 }

@@ -99,6 +99,7 @@ Métodos: **Potência**, **Potência inversa**, **Iteração QR**, **Jacobi** e 
   - **convergência**: se convergiu e em quantas iterações
   - **tempo**
   - **precisão**: erro nos autovalores e nos autovetores em relação aos **valores exatos**
+- Provocar **exceções** com autovalores escolhidos: zero, repetidos e de mesmo módulo
 
 ---
 
@@ -244,9 +245,9 @@ $$\|A v - \lambda v\| \le \text{tol} \cdot \max(1, |\lambda|)$$
 
 **QR e Jacobi**: pela norma dos elementos fora da diagonal
 
-$$\sqrt{\textstyle\sum_{i \ne j} a_{ij}^2} \le \text{tol} \cdot \|A\|_F$$
+$$\sqrt{\textstyle\sum_{i \ne j} a_{ij}^2} \le \text{tol} \cdot \max(1, \|A\|_F)$$
 
-**Householder + QR**: **deflação**. Cada subdiagonal $t_{i,i-1}$ é zerada quando fica desprezível em relação aos seus vizinhos na diagonal.
+**Householder + QR**: **deflação**. Cada subdiagonal $t_{i,i-1}$ é zerada quando fica desprezível em relação aos seus vizinhos na diagonal ($\le \text{tol} \cdot (|t_{i-1,i-1}| + |t_{ii}|)$) ou abaixo de $\text{tol} \cdot \max(1, \|A\|_F)$.
 
 Valores usados: $\text{tol} = 10^{-10}$, no máximo 20000 iterações (100 varreduras no Jacobi).
 
@@ -330,7 +331,8 @@ A raiz menor dá uma rotação de no máximo 45°, que é mais estável.
 **2) QR implícito com deslocamento de Wilkinson** na tridiagonal $T$
 
 - $\mu$ = autovalor do bloco $2 \times 2$ do canto inferior que está mais próximo de $t_{hh}$
-- Não forma $Q$. Aplica rotações de Givens que "perseguem" o *bulge* (o elemento que sai da faixa tridiagonal) até ele sair do bloco: $O(n)$ por passo em $T$
+- Não forma $Q$. Aplica rotações de Givens que "perseguem" o *bulge* (o elemento que sai da faixa tridiagonal) até ele sair do bloco
+- Cada rotação custa $O(n)$ (duas linhas e duas colunas de $T$ e de $V$), sem produtos de matrizes
 
 ---
 
@@ -385,14 +387,17 @@ int main(int argc, char **argv)
     srand(SEED);                                           // semente 42: reproduzível
     print_report_header(gen);
 
-    CaseSummary cases[MAX_SIZES];
+    CaseSummary cases[MAX_SIZES + N_SPECIAL];
     size_t done = 0;
     for (size_t i = 0; i < count; ++i)
         if (run_case(sizes[i], gen, &cases[done]))         // um caso n×n
             ++done;
+    for (size_t i = 0; i < N_SPECIAL; ++i)
+        if (run_special_case(i, &cases[done]))             // zero, repetidos...
+            ++done;
 
     print_summary(cases, done);
-    return done == count ? 0 : 1;
+    return done == count + N_SPECIAL ? 0 : 1;
 }
 ```
 
@@ -401,10 +406,13 @@ int main(int argc, char **argv)
 # Um caso: `run_case`
 
 1. sorteia os autopares e monta $A = Q \Lambda Q^T$ ($n \times n$)
-2. calcula as razões de convergência a partir dos autovalores **exatos**
-3. roda os três métodos completos: Iteração QR, Jacobi e Householder + QR
-4. roda a potência e a potência inversa ($\sigma = 0$)
-5. compara cada resultado com os autopares exatos e preenche a linha do resumo
+2. `run_methods`:
+   - calcula as razões de convergência a partir dos autovalores **exatos**
+   - roda os três métodos completos: Iteração QR, Jacobi e Householder + QR
+   - roda a potência e a potência inversa ($\sigma = 0$)
+   - compara cada resultado com os autopares exatos e preenche a linha do resumo
+
+`run_special_case` faz o mesmo, mas com os autovalores **escolhidos** da tabela `SPECIAL_CASES`.
 
 ---
 
@@ -418,6 +426,7 @@ int main(int argc, char **argv)
 | Tolerância | $10^{-10}$ |
 | Limite de iterações | 20000 (Jacobi: 100 varreduras) |
 | Tamanhos | $3 \times 3$, $5 \times 5$, $10 \times 10$ |
+| Casos especiais | $4 \times 4$, autovalores escolhidos |
 
 ---
 
@@ -486,9 +495,9 @@ Os três métodos completos recuperam $V = Q$ até a 5ª casa decimal impressa.
 
 | Método | Iter. | Tempo (ms) | Erro $\lambda$ | Erro $v$ | Resíduo |
 |---|---:|---:|---:|---:|---:|
-| Iteração QR | 36 | 0.009 | 3.4e-14 | 5.7e-11 | 7.9e-10 |
+| Iteração QR | 36 | 0.010 | 3.4e-14 | 5.7e-11 | 7.9e-10 |
 | Jacobi | 3 | 0.002 | 3.6e-15 | 4.2e-16 | 7.6e-15 |
-| Householder | 4 | 0.004 | 1.8e-15 | 3.5e-16 | 3.3e-15 |
+| Householder | 4 | 0.003 | 1.8e-15 | 3.5e-16 | 3.3e-15 |
 | Potência | 42 | 0.002 | 1.8e-15 | 4.2e-11 | 6.3e-10 |
 | Inversa | 38 | 0.002 | 8.9e-16 | 2.6e-11 | 2.1e-10 |
 
@@ -500,10 +509,10 @@ $\lambda = (-3.029,\; 0.344,\; 7.773,\; 8.271,\; 9.671)$
 
 | Método | Iter. | Tempo (ms) | Erro $\lambda$ | Erro $v$ | Resíduo |
 |---|---:|---:|---:|---:|---:|
-| Iteração QR | 340 | 0.202 | 6.8e-14 | 2.0e-09 | 1.0e-09 |
+| Iteração QR | 340 | 0.198 | 6.8e-14 | 2.0e-09 | 1.0e-09 |
 | Jacobi | 4 | 0.002 | 7.1e-15 | 7.9e-13 | 5.9e-12 |
 | Householder | 8 | 0.003 | 1.2e-14 | 2.5e-12 | 2.7e-12 |
-| Potência | 149 | 0.007 | 3.6e-15 | 6.5e-10 | 9.1e-10 |
+| Potência | 149 | 0.006 | 3.6e-15 | 6.5e-10 | 9.1e-10 |
 | Inversa | 13 | 0.002 | 4.4e-16 | 1.7e-11 | 5.6e-11 |
 
 ---
@@ -512,31 +521,33 @@ $\lambda = (-3.029,\; 0.344,\; 7.773,\; 8.271,\; 9.671)$
 
 | Método | Iter. | Tempo (ms) | Erro $\lambda$ | Erro $v$ | Resíduo |
 |---|---:|---:|---:|---:|---:|
-| Iteração QR | **468** | **1.349** | 3.8e-14 | 5.2e-09 | 1.2e-09 |
-| Jacobi | 5 | 0.011 | 1.4e-14 | 6.4e-11 | 2.7e-10 |
+| Iteração QR | **468** | **1.310** | 3.8e-14 | 5.2e-09 | 1.2e-09 |
+| Jacobi | 5 | 0.010 | 1.4e-14 | 6.4e-11 | 2.7e-10 |
 | Householder | 15 | 0.007 | 1.4e-14 | 3.6e-09 | 8.2e-10 |
-| Potência | 206 | 0.027 | 0.0 | 9.7e-10 | 8.8e-10 |
+| Potência | 206 | 0.022 | 0.0 | 9.7e-10 | 8.8e-10 |
 | Inversa | 382 | 0.075 | 1.1e-16 | 7.9e-11 | 9.5e-11 |
 
-Todos os métodos **convergiram** em todos os casos.
+Todos os métodos **convergiram** em todos os casos aleatórios.
 
 ---
 
 # Precisão: autovalores e resíduos
 
 - **Autovalores**: erro em relação aos exatos de no máximo **$7 \cdot 10^{-14}$**, próximo da precisão de máquina ($\approx 10^{-16} \cdot |\lambda|$)
-- **Resíduos** entre $10^{-15}$ e $10^{-9}$, sempre abaixo de $\text{tol} \cdot \max(1, |\lambda|)$
-  - Potência, inversa e QR param **logo depois** de cruzar o limite, porque convergem linearmente
-  - Jacobi e Householder **passam do limite**, porque convergem mais rápido. No 3×3 chegam a $10^{-15}$.
+- **Resíduos** entre $10^{-15}$ e $1.2 \cdot 10^{-9}$
+  - Potência e inversa: abaixo de $\text{tol} \cdot \max(1, |\lambda|)$, que é o critério delas. Param **logo depois** de cruzá-lo, porque convergem linearmente
+  - QR, Jacobi e Householder param pela norma fora da diagonal, então um resíduo pode passar de $\text{tol} \cdot |\lambda|$ (QR 10×10: $1.2 \cdot 10^{-9}$ para $\lambda = 5.54$)
+  - Jacobi e Householder convergem mais rápido e **passam do limite**: no 3×3 chegam a $10^{-15}$
 
 ---
 
 # Precisão: autovetores
 
-- **Erro nos autovetores** entre $10^{-16}$ e $5 \cdot 10^{-9}$
+- **Erro nos autovetores** entre $10^{-16}$ e $5.2 \cdot 10^{-9}$
 - O erro do autovetor é da ordem de **resíduo ÷ distância ao autovalor vizinho**:
-  - no 10×10, $-0.703$ e $-0.588$ estão a só $0.115$ de distância
-  - por isso, mesmo com resíduo $8 \cdot 10^{-10}$, o Householder tem erro $3.6 \cdot 10^{-9}$ no autovetor
+  - no 10×10, $5.543$ e $5.769$ estão a só $0.226$ de distância
+  - Householder: $8.2 \cdot 10^{-10} / 0.226 \approx 3.6 \cdot 10^{-9}$ de erro nesses dois autovetores
+  - Iteração QR: $1.2 \cdot 10^{-9} / 0.226 \approx 5.2 \cdot 10^{-9}$
 - **Ortogonalidade**: $|V^T V - I| \le 1.1 \cdot 10^{-14}$ em todos os casos
 
 ---
@@ -559,7 +570,7 @@ O elemento fora da diagonal decai como $r^k$, onde $r$ é a **maior razão** $|\
 
 - O que manda é o **par de autovalores de módulos mais próximos**, não o tamanho $n$
 - No 10×10, o par 5.54 / 5.77 ($r = 0.961$) faz o QR precisar de **468 iterações**, cada uma $O(n^3)$
-- Tempo: **1.3 ms**, contra 0.01 ms ou menos do Jacobi e do Householder
+- Tempo: **1.3 ms**, contra cerca de 0.01 ms do Jacobi e do Householder
 
 ---
 
@@ -588,9 +599,9 @@ A previsão $\ln(\text{tol}) / \ln r$ acerta o número de iterações:
 
 | n | Jacobi (varreduras) | Householder (iterações) | Iteração QR (iterações) |
 |---|---:|---:|---:|
-| 3 | 3 | 4 | 36 |
-| 5 | 4 | 8 | 340 |
-| 10 | 5 | 15 | 468 |
+| 3 | 3 · 0.002 ms | 4 · 0.003 ms | 36 · 0.010 ms |
+| 5 | 4 · 0.002 ms | 8 · 0.003 ms | 340 · 0.198 ms |
+| 10 | 5 · 0.010 ms | 15 · 0.007 ms | 468 · 1.310 ms |
 
 > Os tempos são de **uma** execução e variam um pouco a cada rodada. O que importa é a ordem de grandeza.
 
@@ -599,8 +610,77 @@ A previsão $\ln(\text{tol}) / \ln r$ acerta o número de iterações:
 # Jacobi × Householder + QR: leitura
 
 - **Jacobi**: poucas varreduras, que crescem devagar com $n$ (convergência quadrática). Tem o **menor resíduo** no 10×10. É simples de implementar.
-- **Householder + QR**: 1 a 2 **iterações por autovalor**, e cada passo custa $O(n)$ na tridiagonal. Tem o menor resíduo no 3×3 e no 5×5. No 10×10 é **cerca de 185 vezes mais rápido** que a Iteração QR.
+- **Householder + QR**: 1 a 2 **iterações por autovalor**, e cada passo só aplica rotações de Givens de custo $O(n)$. Tem o menor resíduo no 3×3 e no 5×5. No 10×10 é **cerca de 190 vezes mais rápido** que a Iteração QR.
 - Para $n$ grande, Householder + QR é o padrão das bibliotecas (LAPACK): a tridiagonalização $O(n^3)$ é feita uma vez e o resto é barato
+
+---
+
+# Casos especiais: autovalores escolhidos
+
+Mesma geração $A = Q \Lambda Q^T$ ($4 \times 4$, $Q$ sorteada), mas com $\Lambda$ escolhida para provocar exceções:
+
+| Caso | $\lambda$ | O que testa |
+|---|---|---|
+| zero | $(-5,\ 0,\ 2,\ 7)$ | $A$ singular |
+| repetido | $(-3,\ 2,\ 2,\ 6)$ | autovetor não é único |
+| $\pm$ | $(-6,\ -1,\ 1,\ 6)$ | autovalores de **mesmo módulo** |
+| iguais | $(4,\ 4,\ 4,\ 4)$ | $A = 4I$: todo vetor é autovetor |
+
+---
+
+# Casos especiais: convergência
+
+Iterações de cada método (✗ = não convergiu em 20000; ERRO = não pôde ser aplicado):
+
+| Método | zero | repetido | $\pm$ | iguais |
+|---|---:|---:|---:|---:|
+| Iteração QR | 68 | 57 | **✗** | 0 |
+| Jacobi | 4 | 3 | 4 | 0 |
+| Householder | 6 | 4 | 6 | 0 |
+| Potência | 76 | 35 | **✗** | 1 |
+| Inversa ($\sigma = 0$) | **ERRO** | 60 | **✗** | 1 |
+
+Só **Jacobi** e **Householder + QR** funcionam em todos.
+
+---
+
+# Autovalor zero: $A$ singular
+
+- A inversa com $\sigma = 0$ precisa fatorar $A - 0 \cdot I = A$
+- A LU encontra um **pivô nulo** e o método devolve erro (`vector = NULL`)
+- Os outros métodos não dependem de $A$ ser inversível: acham $\lambda = 0$ com erro $\sim 10^{-14}$
+
+> Na prática, basta escolher outro $\sigma$: o problema é $\sigma$ coincidir com um autovalor, não $A$ ser singular.
+
+---
+
+# Autovalor repetido: autovetor não é único
+
+- $\lambda = 2$ tem um **plano** de autovetores: qualquer base ortonormal dele serve
+- Todos acham os $\lambda$ com erro $\le 3.4 \cdot 10^{-14}$ e resíduo pequeno, mas nos autovetores de $\lambda = 2$ o **erro $v$ vai a 0.47–0.94**
+  - $v$ está certo (no plano), só não é a coluna de $Q$ sorteada
+  - a potência acha $\lambda = 6$, que é simples, e não é afetada
+- A inversa converge mesmo com razão $|\lambda_n/\lambda_{n-1}| = 1$: dentro do plano não há o que separar
+  - quem manda é o próximo autovalor distinto: $r = 2/3$, previsão 57, real **60**
+
+---
+
+# Módulos iguais: $(-6, -1, 1, 6)$
+
+- Potência, inversa e **Iteração QR sem deslocamento** separam os autovalores **pelo módulo**
+  - $|{-6}| = |6|$ e $|{-1}| = |1|$: razão 1, **não convergem** em 20000 iterações
+  - QR: autovalores errados em até 4.7; potência: $\lambda = 5.87$ contra $-6$
+- **Jacobi** (rotações) e **Householder** (deslocamento de Wilkinson) não dependem do módulo: convergem em 4 e 6 iterações, com erro $\sim 10^{-15}$
+
+---
+
+# Autovalores iguais: $A = 4I$
+
+- $A$ já é diagonal (a menos de arredondamento) e **todo vetor é autovetor**
+- Todos param em **0 ou 1 iteração**, com $\lambda$ exato e resíduo $\sim 10^{-15}$
+- Erro $v$ entre 0.63 e 1.3: cada método devolve uma base diferente de $Q$, **sem estar errado**
+
+> Resíduo pequeno com erro $v$ grande só indica que o autovetor **não é único**: compare com o 10×10, onde autovalores **próximos** (não iguais) ampliavam o erro de $v$.
 
 ---
 
@@ -610,6 +690,7 @@ A previsão $\ln(\text{tol}) / \ln r$ acerta o número de iterações:
 - A velocidade de convergência é governada pelas **razões entre autovalores**, e o relatório confirma as previsões teóricas
 - A **Iteração QR sem deslocamento** é didática, mas pouco prática: é lenta quando há autovalores de módulos próximos
 - **Deslocamento e deflação** (Householder + QR) e **rotações locais** (Jacobi) resolvem esse problema
+- Os casos especiais mostram os limites: $A$ singular derruba a inversa com $\sigma = 0$, módulos iguais travam potência, inversa e QR, e autovalores repetidos tornam o autovetor não único
 
 ---
 

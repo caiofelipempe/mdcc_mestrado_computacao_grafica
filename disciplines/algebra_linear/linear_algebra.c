@@ -1711,24 +1711,12 @@ static Matrix *generate_case(size_t n, Generation gen, double *exact, Matrix **q
     return a;
 }
 
-bool run_case(size_t n, Generation gen, CaseSummary *summary)
+// Roda os cinco métodos em a e compara com os autopares de referência (exact, colunas
+// de q). Preenche as linhas de summary.
+static void run_methods(const Matrix *a, const double *exact, const Matrix *q,
+                        const char *ref, CaseSummary *summary)
 {
-    summary->n = n;
-
-    rule('=');
-    printf("CASO %zux%zu\n", n, n);
-    rule('=');
-
-    // Autopares de comparação: exatos (FROM_EIGEN) ou do Householder (DIRECT).
-    const char *ref = (gen == GEN_FROM_EIGEN) ? "exato" : "ref";
-    double *exact = malloc(n * sizeof *exact);
-    Matrix *q = NULL;
-    Matrix *a = exact ? generate_case(n, gen, exact, &q) : NULL;
-    if (!a)
-    {
-        free(exact);
-        return false;
-    }
+    const size_t n = a->rows;
 
     // Maior e menor |λ|, esperados na potência e na potência inversa.
     size_t imax = 0, imin = 0;
@@ -1786,9 +1774,105 @@ bool run_case(size_t n, Generation gen, CaseSummary *summary)
 
     eigen_pair_destroy(&pw);
     eigen_pair_destroy(&inv);
+}
+
+bool run_case(size_t n, Generation gen, CaseSummary *summary)
+{
+    snprintf(summary->label, sizeof summary->label, "%zux%zu", n, n);
+
+    rule('=');
+    printf("CASO %zux%zu\n", n, n);
+    rule('=');
+
+    // Autopares de comparação: exatos (FROM_EIGEN) ou do Householder (DIRECT).
+    const char *ref = (gen == GEN_FROM_EIGEN) ? "exato" : "ref";
+    double *exact = malloc(n * sizeof *exact);
+    Matrix *q = NULL;
+    Matrix *a = exact ? generate_case(n, gen, exact, &q) : NULL;
+    if (!a)
+    {
+        free(exact);
+        return false;
+    }
+
+    run_methods(a, exact, q, ref, summary);
+
     matrix_destroy(a);
     matrix_destroy(q);
     free(exact);
+    return true;
+}
+
+// --- casos especiais ---
+
+typedef struct
+{
+    const char *title;
+    const char *label;  // no resumo
+    const char *note;   // o que se espera
+    double values[SPECIAL_N]; // autovalores, em ordem crescente
+} SpecialCase;
+
+static const SpecialCase SPECIAL_CASES[N_SPECIAL] = {
+    {"AUTOVALOR ZERO (A SINGULAR)", "zero",
+     "  A tem autovalor 0, entao e singular. A potencia inversa com sigma = 0 precisa\n"
+     "  fatorar A - 0*I = A, e a LU encontra um pivo nulo: ERRO. Os outros metodos nao\n"
+     "  dependem de A ser inversivel e encontram lambda = 0 normalmente.",
+     {-5.0, 0.0, 2.0, 7.0}},
+    {"AUTOVALOR REPETIDO", "repetido",
+     "  lambda = 2 aparece duas vezes: seus autovetores formam um plano (autoespaco de\n"
+     "  dimensao 2) e qualquer base ortonormal dele serve. Os metodos acham lambda e um v\n"
+     "  correto (residuo pequeno), mas v nao precisa ser a coluna de Q: erro v grande.\n"
+     "  A razao da inversa (1.0) engana: dentro do plano nao ha o que separar; quem\n"
+     "  manda e o proximo autovalor distinto, |2 / -3| = 0.667.",
+     {-3.0, 2.0, 2.0, 6.0}},
+    {"MODULOS IGUAIS COM SINAIS OPOSTOS", "+-",
+     "  |-6| = |6| e |-1| = |1|. A potencia, a inversa (sigma = 0) e a Iteracao QR sem\n"
+     "  deslocamento separam os autovalores pelo modulo, entao nao separam esses pares e\n"
+     "  param no limite de iteracoes sem convergir. Jacobi (rotacoes) e Householder\n"
+     "  (deslocamento de Wilkinson) nao dependem do modulo e convergem.",
+     {-6.0, -1.0, 1.0, 6.0}},
+    {"TODOS OS AUTOVALORES IGUAIS", "iguais",
+     "  A = 4I (a menos de arredondamento): ja e diagonal e todo vetor e autovetor. Os\n"
+     "  metodos param na hora (0 ou 1 iteracao) com lambda exato e residuo ~1e-15, mas\n"
+     "  devolvem outra base, diferente de Q: erro v grande sem que o resultado esteja errado.",
+     {4.0, 4.0, 4.0, 4.0}},
+};
+
+bool run_special_case(size_t index, CaseSummary *summary)
+{
+    const SpecialCase *c = &SPECIAL_CASES[index];
+    const size_t n = SPECIAL_N;
+    snprintf(summary->label, sizeof summary->label, "%zux%zu %s", n, n, c->label);
+
+    rule('=');
+    printf("CASO ESPECIAL %zu: %s (%zux%zu)\n", index + 1, c->title, n, n);
+    rule('=');
+    printf("%s\n\n", c->note);
+
+    // Mesma geração do caso padrão, mas com os autovalores escolhidos.
+    Matrix *q = matrix_random_orthogonal(n);
+    if (!q)
+        return false;
+    fix_column_signs(q);
+    Matrix *a = matrix_symmetric_from_eigen(q, c->values);
+    if (!a)
+    {
+        matrix_destroy(q);
+        return false;
+    }
+
+    printf("  Autovalores escolhidos (exatos, crescente):\n");
+    print_values("lambda", c->values, n);
+    printf("  Q (autovetores sorteados nas colunas):\n");
+    print_matrix_indented(q);
+    printf("  A = Q * diag(lambda) * Q^T:\n");
+    print_matrix_indented(a);
+
+    run_methods(a, c->values, q, "exato", summary);
+
+    matrix_destroy(a);
+    matrix_destroy(q);
     return true;
 }
 
@@ -1797,26 +1881,25 @@ void print_summary(const CaseSummary *cases, size_t count)
     rule('=');
     printf("RESUMO\n");
     rule('=');
-    printf("%-7s %-46s %-5s %8s %10s   %-36s %-36s %s\n", "n", "metodo", "conv", "iter",
+    printf("%-14s %-46s %-5s %8s %10s   %-36s %-36s %s\n", "caso", "metodo", "conv", "iter",
            "tempo(ms)", "erro lambda", "erro v", "residuo");
     rule('-');
 
     for (size_t c = 0; c < count; ++c)
     {
-        char size[32];
-        snprintf(size, sizeof size, "%zux%zu", cases[c].n, cases[c].n);
+        const char *size = cases[c].label;
 
         for (size_t k = 0; k < N_METHODS; ++k)
         {
             const Row *r = &cases[c].rows[k];
             if (!r->ok)
             {
-                printf("%-7s %-46s %s\n", k == 0 ? size : "", r->name, "ERRO");
+                printf("%-14s %-46s %s\n", k == 0 ? size : "", r->name, "ERRO");
                 continue;
             }
 
             char e1[48], e2[48], e3[48];
-            printf("%-7s %-46s %-5s %8d %10.3f   %-36s %-36s %s\n", k == 0 ? size : "",
+            printf("%-14s %-46s %-5s %8d %10.3f   %-36s %-36s %s\n", k == 0 ? size : "",
                    r->name, r->converged ? "sim" : "NAO", r->iterations, r->ms,
                    decimal(r->error, e1, sizeof e1), decimal(r->vec_error, e2, sizeof e2),
                    decimal(r->residual, e3, sizeof e3));
@@ -1874,7 +1957,10 @@ void print_report_header(Generation gen)
     printf("Criterios: potencia/inversa  ||Av - lambda v|| <= tol * max(1, |lambda|)\n");
     printf("           QR/Jacobi/Householder+QR  fora da diagonal <= tol * ||A||_F\n");
     if (gen == GEN_FROM_EIGEN)
-        printf("Erros medidos em relacao aos autopares exatos (os sorteados)\n\n");
+        printf("Erros medidos em relacao aos autopares exatos (os sorteados)\n");
     else
-        printf("Erros medidos em relacao ao Householder (referencia)\n\n");
+        printf("Erros medidos em relacao ao Householder (referencia)\n");
+    printf("Casos especiais (%dx%d): autovalores escolhidos (zero, repetidos, mesmo modulo),\n",
+           SPECIAL_N, SPECIAL_N);
+    printf("A = Q * diag(lambda) * Q^T e erros em relacao aos autopares exatos\n\n");
 }
