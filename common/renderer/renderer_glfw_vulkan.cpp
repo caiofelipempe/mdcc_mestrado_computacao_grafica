@@ -31,7 +31,6 @@ namespace
     struct PushConstants
     {
         float viewProj[16];
-        float color[4];
         float cameraPos[4];
         float params[4]; // x = usa iluminação, y = tamanho do ponto
     };
@@ -548,16 +547,17 @@ void RendererGlfwVulkan::createPipelines()
     stages[1].module = frag;
     stages[1].pName = "main";
 
-    // Vértice = posição (location 0) + normal (location 1)
+    // Vértice = posição (location 0) + normal (location 1) + cor (location 2)
     VkVertexInputBindingDescription binding{0, sizeof(DrawerVulkan::Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription attributes[2] = {
+    VkVertexInputAttributeDescription attributes[3] = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(DrawerVulkan::Vertex, position)},
         {1, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(DrawerVulkan::Vertex, normal)},
+        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(DrawerVulkan::Vertex, color)},
     };
     VkPipelineVertexInputStateCreateInfo vertexInput{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 2;
+    vertexInput.vertexAttributeDescriptionCount = 3;
     vertexInput.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
@@ -607,9 +607,15 @@ void RendererGlfwVulkan::createPipelines()
     info.layout = m_pipelineLayout;
     info.renderPass = m_renderPass;
 
-    // Os três pipelines só diferem na topologia
+    // Os três pipelines só diferem na topologia. Nos triângulos, a profundidade é
+    // empurrada um pouco para trás para que arestas e vértices desenhados por cima
+    // não "briguem" com a face (z-fighting).
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    raster.depthBiasEnable = VK_TRUE;
+    raster.depthBiasConstantFactor = 1.0f;
+    raster.depthBiasSlopeFactor = 1.0f;
     check(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &m_trianglePipeline), "pipeline de triangulos");
+    raster.depthBiasEnable = VK_FALSE;
 
     assembly.topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
     check(vkCreateGraphicsPipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &m_linePipeline), "pipeline de linhas");
@@ -742,10 +748,6 @@ void RendererGlfwVulkan::recordCommands(VkCommandBuffer cmd, const DrawerVulkan 
         vkCmdSetScissor(cmd, 0, 1, &scissor);
         vkCmdSetLineWidth(cmd, m_wideLines ? c.size : 1.0f);
 
-        pc.color[0] = c.color.r;
-        pc.color[1] = c.color.g;
-        pc.color[2] = c.color.b;
-        pc.color[3] = c.color.a;
         pc.params[0] = c.primitive == DrawerVulkan::Primitive::Triangles ? 1.0f : 0.0f;
         pc.params[1] = c.size;
 

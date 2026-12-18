@@ -1,5 +1,5 @@
 option(BUILD_DISCIPLINES "Compilar trabalhos das disciplinas" ON)
-option(BUILD_PROJECT "Compilar projeto de conclusão" OFF)
+option(BUILD_PROJECT "Compilar projeto de dissertação" ON)
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -16,6 +16,9 @@ project(
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Testes (ctest --test-dir build)
+enable_testing()
 
 # -----------------------------
 # Dependências via vcpkg

@@ -45,3 +45,21 @@
 
 # IMgui
 imgui.ini
+
+# Dissertação: resultados são regeneráveis pelo benchmark
+/project/results
+
+# Python
+.venv/
+__pycache__/
+
+# LaTeX
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.toc
+*.synctex.gz
+/project/thesis/*.pdf

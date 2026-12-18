@@ -1,0 +1,48 @@
+% Esqueleto da dissertação. Quando o modelo oficial do programa for definido,
+% copie os capítulos de capitulos/ para ele.
+%
+% Compilar: latexmk -pdf dissertacao.tex
+
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[brazilian]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern} % fontes vetoriais (sem lmodern o PDF sai com fontes em bitmap)
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage[a4paper,margin=3cm]{geometry}
+
+\graphicspath{{../results/figuras/}}
+
+\usepackage{xcolor}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Estimativa Robusta de Curvatura Discreta em Malhas Triangulares Irregulares:\\
+       Uma Abordagem Experimental e Adaptativa}
+\author{Caio Felipe de Moura Peixoto}
+\date{2028}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+\todo{escrever por último}
+\end{abstract}
+
+\tableofcontents
+
+\include{capitulos/01_introducao}
+\include{capitulos/02_fundamentacao}
+\include{capitulos/03_trabalhos_relacionados}
+\include{capitulos/04_metodologia}
+\include{capitulos/05_resultados}
+\include{capitulos/06_conclusao}
+
+\bibliographystyle{plain}
+\bibliography{../docs/referencias}
+
+\end{document}

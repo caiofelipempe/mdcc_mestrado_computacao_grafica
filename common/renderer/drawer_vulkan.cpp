@@ -22,17 +22,17 @@ namespace
 // ─────────────────────────────────────────────────────────────────────
 //  Auxiliares
 // ─────────────────────────────────────────────────────────────────────
-void DrawerVulkan::addVertex(const Vec3f &position, const Vec3f &normal)
+void DrawerVulkan::addVertex(const Vec3f &position, const Vec3f &normal, const Color &color)
 {
     m_vertices.push_back({
         {position[0], position[1], position[2]},
         {normal[0], normal[1], normal[2]},
+        {color.r, color.g, color.b, color.a},
     });
 }
 
 // Registra um desenho com todos os vértices adicionados desde firstVertex
-void DrawerVulkan::addCommand(Primitive primitive, std::size_t firstVertex,
-                              const Color &color, float size)
+void DrawerVulkan::addCommand(Primitive primitive, std::size_t firstVertex, float size)
 {
     const std::size_t count = m_vertices.size() - firstVertex;
     if (count == 0)
@@ -42,7 +42,6 @@ void DrawerVulkan::addCommand(Primitive primitive, std::size_t firstVertex,
         primitive,
         static_cast<std::uint32_t>(firstVertex),
         static_cast<std::uint32_t>(count),
-        color,
         size,
     });
 }
@@ -58,9 +57,9 @@ void DrawerVulkan::rastVertices(const Vec3f *points, std::size_t count,
 
     const std::size_t first = m_vertices.size();
     for (std::size_t i = 0; i < count; ++i)
-        addVertex(points[i], noNormal);
+        addVertex(points[i], noNormal, color);
 
-    addCommand(Primitive::Points, first, color, size);
+    addCommand(Primitive::Points, first, size);
 }
 
 void DrawerVulkan::rastLines(const Vec3f *points, std::size_t count,
@@ -71,9 +70,9 @@ void DrawerVulkan::rastLines(const Vec3f *points, std::size_t count,
 
     const std::size_t first = m_vertices.size();
     for (std::size_t i = 0; i < count * 2; ++i)
-        addVertex(points[i], noNormal);
+        addVertex(points[i], noNormal, color);
 
-    addCommand(Primitive::Lines, first, color, width);
+    addCommand(Primitive::Lines, first, width);
 }
 
 void DrawerVulkan::rastFaces(const Vec3f *points, std::size_t count,
@@ -93,12 +92,33 @@ void DrawerVulkan::rastFaces(const Vec3f *points, std::size_t count,
         if (!computeNormal(a, b, c, n))
             continue;
 
-        addVertex(a, n);
-        addVertex(b, n);
-        addVertex(c, n);
+        addVertex(a, n, color);
+        addVertex(b, n, color);
+        addVertex(c, n, color);
     }
 
-    addCommand(Primitive::Triangles, first, color, 1.0f);
+    addCommand(Primitive::Triangles, first, 1.0f);
+}
+
+void DrawerVulkan::rastColoredFaces(const Vec3f *points, const Color *colors,
+                                    std::size_t count)
+{
+    if (!points || !colors || count == 0)
+        return;
+
+    const std::size_t first = m_vertices.size();
+    for (std::size_t i = 0; i < count * 3; i += 3)
+    {
+        Vec3f n;
+        if (!computeNormal(points[i], points[i + 1], points[i + 2], n))
+            continue;
+
+        addVertex(points[i + 0], n, colors[i + 0]);
+        addVertex(points[i + 1], n, colors[i + 1]);
+        addVertex(points[i + 2], n, colors[i + 2]);
+    }
+
+    addCommand(Primitive::Triangles, first, 1.0f);
 }
 
 void DrawerVulkan::rastMeshes(const Mesh3f *meshes, std::size_t count,
@@ -136,12 +156,12 @@ void DrawerVulkan::rastMeshes(const Mesh3f *meshes, std::size_t count,
                 else if (!computeNormal(a, b, c, n))
                     continue;
 
-                addVertex(a, n);
-                addVertex(b, n);
-                addVertex(c, n);
+                addVertex(a, n, faceColor);
+                addVertex(b, n, faceColor);
+                addVertex(c, n, faceColor);
             }
 
-            addCommand(Primitive::Triangles, first, faceColor, 1.0f);
+            addCommand(Primitive::Triangles, first, 1.0f);
         }
 
         // ── Arestas ──────────────────────────────────────────────────
@@ -151,11 +171,11 @@ void DrawerVulkan::rastMeshes(const Mesh3f *meshes, std::size_t count,
 
             for (const auto &e : E)
             {
-                addVertex(V[e.v1], noNormal);
-                addVertex(V[e.v2], noNormal);
+                addVertex(V[e.v1], noNormal, edgeColor);
+                addVertex(V[e.v2], noNormal, edgeColor);
             }
 
-            addCommand(Primitive::Lines, first, edgeColor, 1.0f);
+            addCommand(Primitive::Lines, first, 1.0f);
         }
 
         // ── Vértices ─────────────────────────────────────────────────

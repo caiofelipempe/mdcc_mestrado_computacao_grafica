@@ -3,13 +3,13 @@
 layout(push_constant) uniform PushConstants
 {
     mat4 viewProj;
-    vec4 color;
     vec4 cameraPos;
     vec4 params;
 } pc;
 
 layout(location = 0) in vec3 inWorldPos;
 layout(location = 1) in vec3 inNormal;
+layout(location = 2) in vec4 inColor;
 
 layout(location = 0) out vec4 outColor;
 
@@ -23,7 +23,7 @@ void main()
     // Linhas e pontos: cor pura, sem iluminação
     if (pc.params.x < 0.5)
     {
-        outColor = pc.color;
+        outColor = inColor;
         return;
     }
 
@@ -36,6 +36,6 @@ void main()
     float diffuse = max(dot(N, L), 0.0);
     float specular = diffuse > 0.0 ? pow(max(dot(N, H), 0.0), shininess) : 0.0;
 
-    vec3 rgb = pc.color.rgb * (ambient + diffuse) + vec3(specular);
-    outColor = vec4(min(rgb, vec3(1.0)), pc.color.a);
+    vec3 rgb = inColor.rgb * (ambient + diffuse) + vec3(specular);
+    outColor = vec4(min(rgb, vec3(1.0)), inColor.a);
 }
