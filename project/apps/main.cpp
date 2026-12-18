@@ -1,14 +1,15 @@
-// Programa único da dissertação. Os apps (curvatura, degradação, benchmark)
-// são escolhidos no menu "Apps" da janela, como se fossem programas separados.
-//
-// Uso:
-//   dissertacao                                     abre a janela
-//   dissertacao --benchmark [pasta] [--vertices]    roda o benchmark sem janela
-//
-// Câmera (trackball), igual em todos os apps com cena 3D:
-//   botão direito arrastando dentro do círculo: gira em torno do eixo perpendicular ao movimento;
-//   fora do círculo: movimento circular gira em torno da frente da câmera;
-//   roda do mouse: zoom.
+/**
+ * @file main.cpp
+ * @brief Janela principal: menu de apps, câmera trackball e modo de linha de comando.
+ *
+ * Linha de comando:
+ * - `dissertacao`: abre a janela;
+ * - `dissertacao --benchmark [pasta] [--vertices]`: executa o benchmark sem janela.
+ *
+ * Câmera (arcball): arrastar com o botão direito dentro do círculo gira em torno do
+ * eixo perpendicular ao movimento; fora dele, gira em torno do eixo de visão.
+ * A roda do mouse altera a distância ao alvo.
+ */
 
 #include "renderer_glfw_vulkan.hpp"
 
@@ -20,6 +21,7 @@
 #include <string>
 #include <vector>
 
+/** @brief Janela que hospeda os apps e guarda uma pose de câmera por app. */
 class Dissertacao : public RendererGlfwVulkan
 {
 protected:
@@ -85,6 +87,7 @@ protected:
     }
 
 private:
+    /** @brief Estado completo da câmera de um app. */
     struct Pose
     {
         geometry::Rot3f rotation;
@@ -94,6 +97,7 @@ private:
 
     App &app() { return *m_apps[m_current]; }
 
+    /** @brief Barra de menus: seleção de app e reset da câmera. */
     void menuBar()
     {
         if (!ImGui::BeginMainMenuBar())
@@ -117,12 +121,13 @@ private:
             ImGui::EndMenu();
         }
 
-        // Nome do app atual, à direita do menu
+        // Nome do app atual, à direita dos menus
         ImGui::Separator();
         ImGui::TextDisabled("%s", app().name());
         ImGui::EndMainMenuBar();
     }
 
+    /** @brief Troca de app, guardando a pose de câmera do app atual e restaurando a do novo. */
     void switchTo(int index)
     {
         if (index == m_current)
@@ -132,6 +137,7 @@ private:
         applyPose(m_poses[m_current]);
     }
 
+    /** @brief Converte App::initialCamera() em pose: rotação padrão inclinada por pitch graus. */
     Pose initialPose(const App &app)
     {
         const App::CameraPose p = app.initialCamera();
@@ -149,7 +155,7 @@ private:
         camera().setDistance(pose.distance);
     }
 
-    // Círculo do trackball: centro da janela, raio de 45% do menor lado
+    /** @brief Círculo do arcball em coordenadas de janela: centro da janela e raio de 45% do menor lado. */
     static void arcballCircle(float &cx, float &cy, float &radius)
     {
         const ImVec2 size = ImGui::GetIO().DisplaySize; // mesmas coordenadas do mouse

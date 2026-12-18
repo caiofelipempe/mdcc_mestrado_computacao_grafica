@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file renderer.hpp
+ * @brief Interface genérica de renderer com laço de eventos e callbacks.
+ */
+
 #include "input.h"
 #include "camera.hpp"
 
@@ -7,6 +12,12 @@
 
 class Drawer;
 
+/**
+ * @brief Renderer com janela, câmera e estado de entrada.
+ *
+ * A cada quadro: onUpdate(dt), onRender(drawer) e onUI().
+ * @tparam T Tipo do drawer passado a onRender().
+ */
 template <typename T>
 class Renderer
 {
@@ -52,11 +63,13 @@ protected:
 
     virtual void onShutdown() = 0;
 
+    /** @brief Se false, o quadro não é desenhado (economiza GPU quando nada muda). */
     virtual bool shouldRender()
     {
         return true;
     }
 
+    /** @brief Limite de quadros por segundo; 0 desativa o limite. */
     virtual int targetFPS()
     {
         return 0;

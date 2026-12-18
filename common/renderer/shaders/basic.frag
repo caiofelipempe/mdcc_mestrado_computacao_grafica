@@ -13,7 +13,7 @@ layout(location = 2) in vec4 inColor;
 
 layout(location = 0) out vec4 outColor;
 
-// Mesma luz pontual que a versão OpenGL usava
+// Luz pontual fixa em coordenadas do mundo
 const vec3 lightPos = vec3(20.0, 20.0, 20.0);
 const float ambient = 0.4;     // ambiente global (0.2) + ambiente da luz (0.2)
 const float shininess = 64.0;

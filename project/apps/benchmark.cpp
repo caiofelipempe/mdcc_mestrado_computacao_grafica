@@ -1,15 +1,15 @@
-// App "Benchmark": roda os experimentos dos estimadores de curvatura.
-//
-// Para cada superfície x nível de refinamento x perturbação x estimador, gera a
-// malha, estima a curvatura e compara com o valor exato. Grava:
-//   summary.csv   uma linha por execução (precisão, estabilidade, custo)
-//   vertices.csv  (opcional) uma linha por vértice, só no nível VertexLevel:
-//                 erro x qualidade local (H1)
-//
-// Pode rodar pela janela (app "Benchmark") ou sem janela:
-//   dissertacao --benchmark [pasta_saida] [--vertices]
-//
-// Tudo é determinístico: a mesma semente gera exatamente as mesmas malhas.
+/**
+ * @file benchmark.cpp
+ * @brief Benchmark dos estimadores de curvatura sobre as superfícies analíticas.
+ *
+ * Para cada combinação superfície x nível x jitter x ruído x semente, gera a malha,
+ * aplica cada estimador e compara com a curvatura analítica. Saídas:
+ * - summary.csv: uma linha por (malha, estimador) com erro, valores inválidos e tempo;
+ * - vertices.csv (opcional): uma linha por vértice interior no nível VertexLevel,
+ *   com valor estimado, valor exato e indicadores de qualidade local.
+ *
+ * Os resultados são determinísticos para as mesmas sementes.
+ */
 
 #include "app.hpp"
 
@@ -34,17 +34,16 @@ using namespace curvature;
 
 namespace
 {
-    // ── Configuração do experimento ─────────────────────────────────────────
-    const int Levels[] = {1, 2, 3, 4, 5};
-    const double JitterAmounts[] = {0.0, 0.1, 0.2, 0.3}; // fração de h (tangencial)
-    const double NoiseAmounts[] = {0.0, 0.02, 0.05};     // fração de h (normal)
-    const std::uint32_t Seeds[] = {1};                   // aumente para ter barras de erro
-    const int VertexLevel = 3;                           // nível salvo em vertices.csv
+    const int Levels[] = {1, 2, 3, 4, 5};                ///< Níveis de refinamento.
+    const double JitterAmounts[] = {0.0, 0.1, 0.2, 0.3}; ///< Jitter tangencial, em frações de h.
+    const double NoiseAmounts[] = {0.0, 0.02, 0.05};     ///< Ruído normal, em frações de h.
+    const std::uint32_t Seeds[] = {1};                   ///< Sementes das perturbações.
+    const int VertexLevel = 3;                           ///< Nível gravado em vertices.csv.
 
     constexpr int MeshCount = std::size(AllSurfaces) * std::size(Levels) * std::size(Seeds) *
                               std::size(JitterAmounts) * std::size(NoiseAmounts);
 
-    // Uma linha do summary.csv
+    /** @brief Uma linha de summary.csv. */
     struct Row
     {
         SurfaceKind surface;
@@ -56,7 +55,11 @@ namespace
         double ms;
     };
 
-    // Roda tudo e grava os CSVs. `done` conta as malhas processadas (progresso).
+    /**
+     * @brief Executa o benchmark completo e grava os CSVs em @p outDir.
+     * @param done Contador de malhas processadas, lido por outra thread para mostrar o progresso.
+     * @return Linhas de summary.csv.
+     */
     std::vector<Row> runBenchmark(const std::filesystem::path &outDir, bool writeVertices, std::atomic<int> &done)
     {
         std::filesystem::create_directories(outDir);
@@ -117,7 +120,7 @@ namespace
                                         if (boundary[i])
                                             continue;
 
-                                        // variacao_tamanho = A_max / A_min das faces vizinhas
+                                        // variacao_tamanho = A_max / A_min das faces incidentes
                                         const VertexQuality &q = quality[i];
                                         std::snprintf(line, sizeof(line),
                                                       "%s,%d,%u,%g,%g,%s,%zu,%.6g,%.6g,%.6g,%.4f,%.4f,%.4f,%d\n",
@@ -153,6 +156,7 @@ int runBenchmarkCommandLine(const std::filesystem::path &outDir, bool writeVerti
     return 0;
 }
 
+/** @brief App que executa runBenchmark() numa thread e mostra a tabela de RMSE por nível. */
 class BenchmarkApp : public App
 {
 public:
@@ -224,7 +228,7 @@ private:
         });
     }
 
-    // Tabela de RMSE x nível para a superfície, a grandeza e a perturbação escolhidas
+    /** @brief Tabela de RMSE por nível e estimador para a superfície e a perturbação escolhidas. */
     void resultsTable()
     {
         ImGui::SeparatorText("Resultados");
@@ -285,18 +289,16 @@ private:
         ImGui::TextDisabled("Graficos: scripts em project/analysis (leem os CSVs).");
     }
 
-    // Execução
     char m_outDir[256] = "project/results";
     bool m_writeVertices = false;
     std::thread m_worker;
     std::atomic<int> m_done = 0;
     std::atomic<bool> m_finished = false;
-    std::vector<Row> m_newRows; // escrito pela thread, lido depois de m_finished
+    std::vector<Row> m_newRows; ///< Escrito pela thread de trabalho; lido só depois de m_finished.
     std::chrono::steady_clock::time_point m_start;
     double m_seconds = 0.0;
 
-    // Resultados exibidos
-    std::vector<Row> m_rows;
+    std::vector<Row> m_rows; ///< Resultados exibidos.
     int m_surface = 0, m_jitter = 0, m_noise = 0;
 };
 

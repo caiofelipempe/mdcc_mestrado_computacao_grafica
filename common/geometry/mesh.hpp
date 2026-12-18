@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file mesh.hpp
+ * @brief Malha poligonal indexada (vértices, arestas e faces) em 2D ou 3D.
+ */
+
 #include "algebric_vector.hpp"
 
 #include <algorithm>
@@ -73,7 +78,7 @@ namespace geometry
             m_faces.push_back(f);
         }
 
-        // Substitui as arestas pelas arestas únicas das faces.
+        /// Substitui as arestas pelas arestas únicas das faces.
         void buildEdgesFromFaces()
         {
             m_edges.clear();
@@ -102,7 +107,7 @@ namespace geometry
             m_faces.clear();
         }
 
-        // Útil após mutação externa via vertices()/edges()/faces().
+        /// Útil após mutação externa via vertices()/edges()/faces().
         [[nodiscard]] bool valid() const noexcept
         {
             return std::ranges::all_of(m_edges, [this](const Edge &e) { return validEdge(e); }) &&

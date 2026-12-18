@@ -1,6 +1,8 @@
-// App "Degradacao": malhas degradadas (etapa 2) sobre os patches paramétricos
-// de Sombra (2016). Mostra cada fator de degradação e os indicadores de
-// qualidade (etapa 4) como mapa de cores. Ainda não estima curvatura.
+/**
+ * @file degradation_app.cpp
+ * @brief App que gera malhas degradadas sobre os patches paramétricos e pinta
+ *        os indicadores de qualidade e a curvatura analítica de Dill.
+ */
 
 #include "app.hpp"
 
@@ -21,19 +23,19 @@ using geometry::Vec3f;
 
 namespace
 {
-    // Indicadores por triângulo são pintados triângulo a triângulo; os demais, por vértice
+    /** @brief Grandeza pintada na malha: as de triângulo têm cor constante por face; as de vértice são interpoladas. */
     enum class Display
     {
-        MinAngle,      // triângulo
-        MaxAngle,      // triângulo
-        RadiusRatio,   // triângulo
-        Shape,         // triângulo
-        Area,          // triângulo (área relativa à maior)
-        AreaVariation, // vértice
-        Valence,       // vértice
-        DillK,         // vértice
-        DillH,         // vértice
-        Plain,
+        MinAngle,      ///< Menor ângulo do triângulo.
+        MaxAngle,      ///< Maior ângulo do triângulo.
+        RadiusRatio,   ///< Razão de raios q do triângulo.
+        Shape,         ///< Forma η do triângulo.
+        Area,          ///< Área do triângulo relativa à maior.
+        AreaVariation, ///< A_max / A_min no 1-anel do vértice.
+        Valence,       ///< |valência - 6| do vértice.
+        DillK,         ///< K analítica no vértice.
+        DillH,         ///< H analítica no vértice.
+        Plain,         ///< Cor única.
     };
 
     const char *DisplayNames[] = {
@@ -42,6 +44,7 @@ namespace
         "|valencia - 6| (vertice)",
         "K exata (Dill)",             "H exata (Dill)",            "Cor unica"};
 
+    /** @brief Média e pior valor de um indicador nos vértices interiores. */
     struct Summary
     {
         double mean = 0.0, worst = 0.0;
@@ -49,6 +52,7 @@ namespace
 
 } // namespace
 
+/** @brief App de visualização das malhas degradadas e de sua qualidade. */
 class DegradationApp : public App
 {
 public:
@@ -56,10 +60,10 @@ public:
 
     const char *name() const override { return "Degradacao"; }
 
-    // Vista oblíqua de cima, olhando para o centro do modelo
+    // Vista oblíqua de cima, centrada no domínio [0, 1]² do modelo
     CameraPose initialCamera() const override { return {Vec3f{0.5f, 0.5f, 0.1f}, 2.2f, -60.0f}; }
 
-    // A malha já está gravada nos drawers da cena: aqui só pede para desenhar
+    // A cena gravada é reutilizada; os buffers só são reenviados quando mudam
     void render(DrawerVulkan &drawer) override
     {
         drawer.draw(m_faces);
@@ -169,7 +173,7 @@ private:
         }
     }
 
-    // Refaz a malha, os indicadores e as cores a partir dos parâmetros da interface
+    /** @brief Recalcula malha, indicadores e cores a partir dos parâmetros da interface. */
     void rebuild()
     {
         m_rebuild.start();
@@ -242,8 +246,8 @@ private:
         const bool perFace = display <= Display::Area;
         const bool signedValue = display == Display::DillK || display == Display::DillH;
 
-        // Grava a cena (triângulos, arestas, bordas dos patches) nos drawers;
-        // o renderer só copia para a GPU de novo porque eles mudaram
+        // Regrava triângulos, arestas e bordas dos patches nos drawers da cena; a nova
+        // versão dos drawers faz o renderer reenviar os vértices para a GPU
         std::vector<Vec3f> points;
         std::vector<Color> colors;
         for (std::size_t f = 0; f < mesh.faceCount(); ++f)
@@ -292,7 +296,7 @@ private:
         m_rebuild.stop();
     }
 
-    // Média e pior valor de cada indicador nos vértices interiores
+    /** @brief Média e pior valor de cada indicador nos vértices interiores. */
     void summarize(const std::vector<VertexQuality> &q, const std::vector<bool> &boundary)
     {
         std::vector<double> values[6];
@@ -326,7 +330,6 @@ private:
         }
     }
 
-    // Parâmetros da interface
     int m_model = 1;
     int m_level = 3;
     float m_anisotropy = 1.0f;
@@ -339,16 +342,14 @@ private:
     bool m_showEdges = true;
     bool m_showPatches = true;
 
-    // Dados calculados
     PatchMesh m_mesh;
     int m_euler = 0;
     int m_needles = 0, m_caps = 0;
     Summary m_summary[6];
 
-    // Cena gravada (vai para a GPU só quando muda)
-    DrawerVulkan m_faces;
-    DrawerVulkan m_edges;
-    DrawerVulkan m_patches;
+    DrawerVulkan m_faces;   ///< Triângulos coloridos (cena gravada).
+    DrawerVulkan m_edges;   ///< Arestas da malha (cena gravada).
+    DrawerVulkan m_patches; ///< Bordas dos patches (cena gravada).
     RebuildControl m_rebuild;
 };
 

@@ -1,6 +1,9 @@
 #pragma once
 
-// Comparação entre a curvatura estimada e a exata.
+/**
+ * @file metrics.hpp
+ * @brief Erro entre a curvatura estimada e a curvatura analítica.
+ */
 
 #include "estimators.hpp"
 #include "surfaces.hpp"
@@ -9,20 +12,29 @@
 
 namespace curvature
 {
-    // Curvatura exata em cada vértice. Vértices fora da superfície (malha com
-    // ruído) usam o valor no ponto projetado.
+    /**
+     * @brief Curvatura analítica em cada vértice.
+     *
+     * Vértices fora da superfície (malha com ruído) usam o valor no ponto projetado
+     * por projectToSurface().
+     */
     std::vector<double> exactValues(const Surface &surface, const Mesh3d &mesh, Quantity quantity);
 
+    /** @brief Estatísticas do erro absoluto |estimado - exato| nos vértices interiores. */
     struct ErrorStats
     {
-        int count = 0;        // vértices interiores avaliados
-        int invalid = 0;      // NaN ou infinito em vértice interior (estabilidade)
-        double meanAbs = 0.0; // erro absoluto médio
-        double rmse = 0.0;    // raiz do erro quadrático médio
-        double maxAbs = 0.0;  // maior erro absoluto
+        int count = 0;        ///< Vértices interiores com valor finito.
+        int invalid = 0;      ///< Vértices interiores com NaN ou infinito.
+        double meanAbs = 0.0; ///< Erro absoluto médio.
+        double rmse = 0.0;    ///< Raiz do erro quadrático médio.
+        double maxAbs = 0.0;  ///< Maior erro absoluto.
     };
 
-    // Ignora vértices de borda. Valores inválidos entram só em `invalid`.
+    /**
+     * @brief Calcula as estatísticas de erro.
+     *
+     * Vértices de borda são ignorados; valores não finitos contam apenas em ErrorStats::invalid.
+     */
     ErrorStats computeErrors(const std::vector<double> &estimated,
                              const std::vector<double> &exact,
                              const std::vector<bool> &boundary);

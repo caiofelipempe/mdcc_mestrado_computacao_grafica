@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file hermit_curve.hpp
+ * @brief Curvas de Hermite cúbicas e deformação de volume por funções de Hermite.
+ */
+
 #include "algebric_vector.hpp"
 
 #include <array>

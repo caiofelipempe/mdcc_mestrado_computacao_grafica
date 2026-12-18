@@ -1,5 +1,8 @@
-// Testes de validação dos estimadores (critério de aceitação da etapa E2).
-// Rodar com: ctest --test-dir build -R curvature --output-on-failure
+/**
+ * @file test_curvature.cpp
+ * @brief Testes dos estimadores: Gauss-Bonnet discreto, precisão em malhas regulares,
+ *        convergência com o refinamento e sinais da curvatura.
+ */
 
 #include "estimators.hpp"
 #include "mesh_utils.hpp"
@@ -15,8 +18,9 @@ using namespace curvature;
 
 namespace
 {
-    int failures = 0;
+    int failures = 0; ///< Número de verificações que falharam.
 
+    /** @brief Imprime o resultado de uma verificação e conta as falhas. */
     void check(bool ok, const char *what, double value)
     {
         std::printf("[%s] %s (valor: %g)\n", ok ? " ok " : "FALHOU", what, value);
@@ -24,6 +28,7 @@ namespace
             ++failures;
     }
 
+    /** @brief Produto interno Σ a_i b_i. */
     double sum(const std::vector<double> &a, const std::vector<double> &b)
     {
         double s = 0.0;
@@ -32,12 +37,14 @@ namespace
         return s;
     }
 
+    /** @brief Erro do estimador padrão da grandeza @p q na malha. */
     ErrorStats errors(const Surface &s, const Mesh3d &mesh, Quantity q)
     {
         const auto &estimator = q == Quantity::Gaussian ? gaussianAngleDefect : meanCotangentLaplacian;
         return computeErrors(estimator(mesh), exactValues(s, mesh, q), boundaryVertices(mesh));
     }
 
+    /** @brief Superfície do tipo @p kind com os parâmetros padrão. */
     Surface surface(SurfaceKind kind)
     {
         Surface s;

@@ -7,12 +7,13 @@ namespace curvature
 {
     namespace
     {
-        // Funções da base e suas duas primeiras derivadas em x ∈ [0, 1]
+        /** @brief Funções da base cúbica e suas duas primeiras derivadas em um parâmetro x ∈ [0, 1]. */
         struct Basis
         {
             double b[4], d1[4], d2[4];
         };
 
+        /** @brief Polinômios de Bernstein cúbicos B_i(x) = C(3, i) x^i (1 - x)^{3-i}. */
         Basis bernstein(double x)
         {
             const double y = 1.0 - x;
@@ -21,7 +22,7 @@ namespace curvature
                     {6 * y, 6 * x - 12 * y, 6 * y - 12 * x, 6 * x}};
         }
 
-        // Ordem igual à da matriz G: ponto em 0, ponto em 1, tangente em 0, tangente em 1
+        /** @brief Base de Hermite cúbica, na ordem de G: ponto em 0, ponto em 1, tangente em 0, tangente em 1. */
         Basis hermite(double x)
         {
             const double x2 = x * x, x3 = x2 * x;
@@ -87,8 +88,8 @@ namespace curvature
 
     PatchModel makeTeachingPatch()
     {
-        // Pontos de controle numa grade 4 x 4 sobre [0, 1]², alturas formando
-        // um morro (perto de (1/3, 1/3)) e um vale (perto de (2/3, 2/3))
+        // Pontos de controle numa grade 4 x 4 sobre [0, 1]²; as alturas formam
+        // um morro perto de (1/3, 1/3) e um vale perto de (2/3, 2/3)
         const double z[4][4] = {{0.00, 0.10, 0.15, 0.00},
                                 {0.10, 0.70, -0.20, 0.05},
                                 {0.15, -0.20, -0.50, 0.10},
@@ -105,8 +106,8 @@ namespace curvature
 
     PatchModel makeTerrain(int n)
     {
-        // Altura h(x, y) em [0, 1]² e suas derivadas analíticas: soma de gaussianas
-        //   cone do vulcão (positiva), cratera (negativa) e dois morros
+        // h(x, y) = Σ a_k exp(-|p - c_k|² / (2 w_k²)): cone (a > 0), cratera (a < 0)
+        // e dois morros, com derivadas hx, hy e hxy analíticas
         struct Bump
         {
             double x, y, height, width;
@@ -135,9 +136,9 @@ namespace curvature
             return r;
         };
 
-        // Cada patch de Hermite recebe, nos quatro cantos, o ponto, as tangentes
-        // e a torção do gráfico (x, y, h(x, y)). Como os cantos são compartilhados,
-        // patches vizinhos se encontram com tangente contínua (C¹).
+        // Cada patch de Hermite recebe, nos quatro cantos, o ponto, as tangentes e a
+        // torção do gráfico (x, y, h(x, y)), escalados pelo tamanho d do patch. Cantos
+        // compartilhados com os mesmos dados garantem continuidade C¹ entre patches.
         PatchModel model{"terreno (Hermite)", n, n, {}};
         const double d = 1.0 / n; // tamanho de um patch
 

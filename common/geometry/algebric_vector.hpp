@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file algebric_vector.hpp
+ * @brief Vetor algébrico genérico (AlgebricVector) e operações de quatérnio para N = 4.
+ */
+
 #include "algebra.hpp"
 
 #include <algorithm>
@@ -31,7 +36,7 @@ namespace geometry
             requires(N == 0)
             : data(size, T{}) {}
 
-        // Tamanho checado só em runtime (limitação do initializer_list).
+        /// Tamanho checado só em runtime (limitação do initializer_list).
         AlgebricVector(std::initializer_list<T> init)
         {
             if constexpr (N == 0)
@@ -44,7 +49,7 @@ namespace geometry
             }
         }
 
-        // Alternativa com tamanho checado em compile-time: Vec3f v(1.f, 2.f, 3.f)
+        /// Alternativa com tamanho checado em compile-time: Vec3f v(1.f, 2.f, 3.f)
         template <typename... Args>
             requires(N != 0 && sizeof...(Args) == N && (std::convertible_to<Args, T> && ...))
         constexpr AlgebricVector(Args &&...args) : data{static_cast<T>(args)...} {}
@@ -141,7 +146,7 @@ namespace geometry
                                   data[0] * r[1] - data[1] * r[0]);
         }
 
-        // `unit` deve estar normalizado
+        /// `unit` deve estar normalizado
         [[nodiscard]] AlgebricVector projectOnto(const AlgebricVector &unit) const
         {
             return unit * dot(unit);
@@ -154,7 +159,7 @@ namespace geometry
 
         /* ================= QUATÉRNIONS (x, y, z, w) ================= */
 
-        // Rotaciona (x,y,z) por um quatérnio unitário; em M == 4 mantém o w.
+        /// Rotaciona (x,y,z) por um quatérnio unitário; em M == 4 mantém o w.
         template <std::size_t M = N>
             requires(M == 3 || M == 4)
         [[nodiscard]] AlgebricVector rotated(const AlgebricVector<T, 4> &q) const
@@ -170,7 +175,7 @@ namespace geometry
             return out;
         }
 
-        // Produto de Hamilton: *this * q
+        /// Produto de Hamilton: *this * q
         template <std::size_t M = N>
             requires(M == 4)
         [[nodiscard]] AlgebricVector hamilton(const AlgebricVector &q) const
@@ -182,7 +187,7 @@ namespace geometry
                                   a[3] * q[3] - a[0] * q[0] - a[1] * q[1] - a[2] * q[2]);
         }
 
-        // Conjugado unário: nega a parte imaginária.
+        /// Conjugado unário: nega a parte imaginária.
         template <std::size_t M = N>
             requires(M == 4)
         [[nodiscard]] AlgebricVector conjugated() const

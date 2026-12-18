@@ -5,6 +5,7 @@ using namespace geometry;
 namespace
 {
 
+    /** @brief Normal unitária do triângulo (a, b, c) pela regra da mão direita; false se degenerado. */
     inline bool computeNormal(const Vec3f &a, const Vec3f &b, const Vec3f &c,
                               Vec3f &out)
     {
@@ -15,7 +16,7 @@ namespace
         return true;
     }
 
-    const Vec3f noNormal{0.0f, 0.0f, 0.0f};
+    const Vec3f noNormal{0.0f, 0.0f, 0.0f}; ///< Normal de linhas e pontos, que são desenhados sem iluminação.
 
 } // namespace
 
@@ -54,7 +55,7 @@ void DrawerVulkan::addVertex(const Vec3f &position, const Vec3f &normal, const C
     });
 }
 
-// Registra um desenho com todos os vértices adicionados desde firstVertex
+/** @brief Registra um comando com todos os vértices adicionados desde @p firstVertex. */
 void DrawerVulkan::addCommand(Primitive primitive, std::size_t firstVertex, float size)
 {
     const std::size_t count = m_vertices.size() - firstVertex;

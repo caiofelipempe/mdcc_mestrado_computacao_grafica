@@ -1,5 +1,8 @@
-// Testes dos patches de Sombra e das malhas degradadas (critérios de aceitação
-// das etapas 1, 2 e 4). Rodar com: ctest --test-dir build -R malhas --output-on-failure
+/**
+ * @file test_meshes.cpp
+ * @brief Testes dos patches paramétricos, das fórmulas de Dill, das malhas degradadas
+ *        e dos indicadores de qualidade.
+ */
 
 #include "degradations.hpp"
 #include "mesh_utils.hpp"
@@ -15,8 +18,9 @@ using namespace curvature;
 
 namespace
 {
-    int failures = 0;
+    int failures = 0; ///< Número de verificações que falharam.
 
+    /** @brief Imprime o resultado de uma verificação e conta as falhas. */
     void check(bool ok, const char *what, double value)
     {
         std::printf("[%s] %s (valor: %g)\n", ok ? " ok " : "FALHOU", what, value);
@@ -24,7 +28,7 @@ namespace
             ++failures;
     }
 
-    // Média de um indicador nos vértices interiores
+    /** @brief Média de um indicador nos vértices interiores. */
     template <typename Get>
     double interiorMean(const Mesh3d &mesh, const std::vector<VertexQuality> &q, Get get)
     {
@@ -55,7 +59,7 @@ namespace
     double meanValenceDeviation(const Mesh3d &m, const std::vector<VertexQuality> &q)
     { return interiorMean(m, q, [](const VertexQuality &v) { return double(v.valenceDeviation); }); }
 
-    // Plano z = 0 sobre [0, 1]² como patch de Bézier (Φ afim: a rede não é distorcida)
+    /** @brief Plano z = 0 sobre [0, 1]² como patch de Bézier; Φ afim preserva a forma dos triângulos da rede. */
     PatchModel planePatch()
     {
         Patch patch;
@@ -65,7 +69,7 @@ namespace
         return {"plano", 1, 1, {patch}};
     }
 
-    // Maior distância entre os vértices e Φ(s, t)
+    /** @brief Maior distância entre cada vértice e Φ(s, t) de suas coordenadas paramétricas. */
     double distanceToSurface(const PatchModel &model, const PatchMesh &m)
     {
         double worst = 0.0;
@@ -78,7 +82,7 @@ namespace
 
 int main()
 {
-    // ── Etapa 1: fórmulas conferidas ───────────────────────────────────────
+    // ── Patches e fórmulas de Dill ─────────────────────────────────────────
     std::printf("Paraboloide z = (x^2 + y^2)/2: Dill x formulas do grafico\n");
     {
         const PatchModel model = makeParaboloidPatch();
@@ -144,7 +148,7 @@ int main()
         check(kink < 1e-6, "mesma tangente na fronteira", kink);
     }
 
-    // ── Etapas 2 e 4: cada degradação muda o fator pretendido ─────────────
+    // ── Degradações e indicadores: cada fator altera o indicador esperado ──
     std::printf("\nMalha regular no plano: valores ideais\n");
     const PatchModel plane = planePatch();
     const PatchMesh regular = makeDegradedMesh(plane, 3, {});

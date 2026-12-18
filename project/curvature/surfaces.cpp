@@ -14,7 +14,7 @@ namespace curvature
     {
         constexpr double Pi = std::numbers::pi;
 
-        // ── Icosaedro subdividido (esfera unitária) ─────────────────────────
+        /** @brief Icosaedro inscrito na esfera unitária, subdividido @p level vezes. */
         Mesh3d makeUnitIcosphere(int level)
         {
             const double t = (1.0 + std::sqrt(5.0)) / 2.0;
@@ -36,8 +36,8 @@ namespace curvature
             for (const auto &f : faces)
                 mesh.addFace(f[0], f[1], f[2]);
 
-            // Cada subdivisão troca um triângulo por 4, criando um vértice no
-            // meio de cada aresta (reaproveitado pelos dois triângulos vizinhos).
+            // Subdivisão 1:4: um vértice no meio de cada aresta, projetado na esfera e
+            // compartilhado pelos dois triângulos da aresta (mapa aresta -> vértice).
             for (int l = 0; l < level; ++l)
             {
                 Mesh3d next;
@@ -76,9 +76,12 @@ namespace curvature
             return mesh;
         }
 
-        // ── Grade (u, v) -> triângulos ──────────────────────────────────────
-        // Os vértices são indexados por i + j * nu. Com `wrap`, a grade fecha nas
-        // duas direções (toro); sem `wrap`, há (nu x nv) vértices e borda (sela).
+        /**
+         * @brief Triangula uma grade nu x nv de vértices indexados por i + j·nu.
+         *
+         * Cada célula vira dois triângulos anti-horários em (u, v).
+         * @param wrap Fecha a grade nas duas direções (toro); sem ele a grade tem borda.
+         */
         void addGridFaces(Mesh3d &mesh, int nu, int nv, bool wrap)
         {
             const int cellsU = wrap ? nu : nu - 1;
@@ -136,7 +139,7 @@ namespace curvature
             return mesh;
         }
 
-        // Base ortonormal (t1, t2) do plano tangente a partir da normal n
+        /** @brief Base ortonormal (t1, t2) do plano tangente de normal unitária @p n. */
         void tangentBasis(const Vec3d &n, Vec3d &t1, Vec3d &t2)
         {
             const Vec3d helper = std::abs(n[0]) < 0.9 ? Vec3d{1.0, 0.0, 0.0} : Vec3d{0.0, 1.0, 0.0};
@@ -202,8 +205,8 @@ namespace curvature
 
         case SurfaceKind::Ellipsoid:
         {
-            // Escala radial até x²/a² + y²/b² + z²/c² = 1 (não é o ponto mais
-            // próximo, mas cai exatamente na superfície, que é o que importa).
+            // Escala radial até x²/a² + y²/b² + z²/c² = 1: cai exatamente na superfície,
+            // embora não seja a projeção ortogonal.
             const Vec3d &a = s.semiAxes;
             const double f = p[0] * p[0] / (a[0] * a[0]) + p[1] * p[1] / (a[1] * a[1]) + p[2] * p[2] / (a[2] * a[2]);
             return p * (1.0 / std::sqrt(f));
@@ -211,7 +214,7 @@ namespace curvature
 
         case SurfaceKind::Torus:
         {
-            // Centro do tubo mais próximo, depois anda r em direção ao ponto
+            // Centro do tubo no mesmo ângulo u, depois distância r na direção do ponto
             const double u = std::atan2(p[1], p[0]);
             const Vec3d center{s.majorRadius * std::cos(u), s.majorRadius * std::sin(u), 0.0};
             return center + (p - center).normalized() * s.minorRadius;
@@ -320,7 +323,7 @@ namespace curvature
 
         case SurfaceKind::Saddle:
         {
-            // Gráfico com normal para cima (sinal do projeto: H < 0 numa tigela z = x² + y²):
+            // Gráfico com normal para cima; pela convenção de sinal, H < 0 em z = x² + y²:
             // H = -((1 + fy²) fxx - 2 fx fy fxy + (1 + fx²) fyy) / (2 (1 + fx² + fy²)^(3/2))
             const double k = s.saddleScale;
             const double fx = 2 * k * p[0], fy = -2 * k * p[1];

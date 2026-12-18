@@ -16,18 +16,22 @@ namespace curvature
     {
         constexpr double Pi = std::numbers::pi;
 
-        // Rede triangular no quadrado [0, 1]². Linhas ímpares deslocadas meio passo:
-        // com passo entre linhas = √3/2 do passo na linha, os triângulos são
-        // equiláteros. `anisotropy` multiplica o passo entre linhas mantendo o
-        // número de vértices: > 1 estica (agulhas), < 1 achata (tampas).
-        // Linhas pares têm nx pontos (de 0 a 1); ímpares, nx - 1 (borda em zigue-zague).
+        /** @brief Rede triangular no domínio (s, t). */
         struct Lattice
         {
-            std::vector<Vec2d> st;
-            std::vector<std::array<std::size_t, 3>> triangles;
-            double ds = 0.0, dt = 0.0; // passos em s e em t
+            std::vector<Vec2d> st;                             ///< Vértices.
+            std::vector<std::array<std::size_t, 3>> triangles; ///< Triângulos anti-horários.
+            double ds = 0.0, dt = 0.0;                         ///< Passos em s e em t.
         };
 
+        /**
+         * @brief Rede triangular no quadrado [0, 1]² com linhas ímpares deslocadas meio passo.
+         *
+         * Com passo entre linhas igual a √3/2 do passo na linha, os triângulos são
+         * equiláteros; @p anisotropy multiplica essa razão mantendo o número de vértices
+         * (> 1: agulhas; < 1: tampas). Linhas pares têm nx pontos (de 0 a 1) e ímpares
+         * nx - 1, o que deixa as bordas laterais em zigue-zague.
+         */
         Lattice makeLattice(int level, double anisotropy)
         {
             const double total = std::pow((4 << level) + 1, 2); // ≈ número de vértices
@@ -95,8 +99,8 @@ namespace curvature
         //    (bordas) a 1 + β (meio): razão r = (1 + β) / (1 - β) em cada direção.
         //    Com r = √razão, a área dos triângulos varia `sizeRatio` vezes entre o
         //    centro e os cantos. g(0) = 0 e g(1) = 1: o domínio não muda.
-        //    Efeito colateral: fora das diagonais, s e t encolhem de modos
-        //    diferentes e os triângulos esticam (os indicadores mostram quanto).
+        //    Fora das diagonais s e t são escalados por fatores diferentes, o que
+        //    também distorce a forma dos triângulos.
         if (d.sizeRatio > 1.0)
         {
             const double r = std::sqrt(d.sizeRatio);

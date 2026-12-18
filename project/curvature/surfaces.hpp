@@ -1,10 +1,12 @@
 #pragma once
 
-// Superfícies de teste com curvatura conhecida (a "resposta certa" dos experimentos).
-//
-// Convenção de sinais usada em todo o projeto:
-//   - a normal aponta para fora (superfícies fechadas) ou para cima (sela);
-//   - H > 0 quando a normal aponta para longe do centro de curvatura (esfera: H = 1/r).
+/**
+ * @file surfaces.hpp
+ * @brief Superfícies analíticas com curvatura conhecida e geração de malhas sobre elas.
+ *
+ * Convenção de sinais: a normal aponta para fora (superfícies fechadas) ou para cima
+ * (sela), e H > 0 quando a normal aponta para longe do centro de curvatura (esfera: H = 1/r).
+ */
 
 #include "mesh.hpp"
 
@@ -15,54 +17,74 @@ namespace curvature
     using geometry::Mesh3d;
     using geometry::Vec3d;
 
+    /** @brief Tipo de superfície analítica. */
     enum class SurfaceKind
     {
-        Sphere,    // curvatura constante: teste de convergência
-        Torus,     // K positiva por fora, negativa por dentro
-        Saddle,    // K negativa, com borda
-        Ellipsoid, // curvatura variável
+        Sphere,    ///< Curvatura constante K = 1/r², H = 1/r.
+        Torus,     ///< K > 0 na parte externa, K < 0 na interna e K = 0 nos círculos de cima e de baixo.
+        Saddle,    ///< Gráfico z = s(x² - y²), K < 0, com borda.
+        Ellipsoid, ///< Curvatura variável e anisotrópica.
     };
 
+    /** @brief Todas as superfícies, na ordem de SurfaceKind. */
     inline constexpr SurfaceKind AllSurfaces[] = {
         SurfaceKind::Sphere, SurfaceKind::Torus, SurfaceKind::Saddle, SurfaceKind::Ellipsoid};
 
+    /** @brief Superfície analítica e seus parâmetros (só os do tipo escolhido são usados). */
     struct Surface
     {
-        SurfaceKind kind = SurfaceKind::Sphere;
+        SurfaceKind kind = SurfaceKind::Sphere; ///< Tipo de superfície.
 
-        double radius = 1.0;                     // esfera
-        double majorRadius = 1.0;                // toro: raio do círculo central
-        double minorRadius = 0.4;                // toro: raio do tubo
-        double saddleScale = 0.5;                // sela: z = s (x² - y²), com x, y em [-1, 1]
-        Vec3d semiAxes = Vec3d{1.2, 1.0, 0.7}; // elipsoide: semi-eixos a, b, c
+        double radius = 1.0;                   ///< Esfera: raio.
+        double majorRadius = 1.0;              ///< Toro: raio do círculo central R.
+        double minorRadius = 0.4;              ///< Toro: raio do tubo r.
+        double saddleScale = 0.5;              ///< Sela: s em z = s(x² - y²), com x, y ∈ [-1, 1].
+        Vec3d semiAxes = Vec3d{1.2, 1.0, 0.7}; ///< Elipsoide: semi-eixos (a, b, c).
     };
 
+    /** @brief Nome da superfície (usado nos CSVs e na interface). */
     const char *surfaceName(SurfaceKind kind);
 
-    // Malha "regular" da superfície. Cada nível a mais divide as arestas ao meio
-    // (≈ 4x mais vértices). Esfera e elipsoide: icosaedro subdividido.
-    // Toro e sela: grade no espaço de parâmetros.
+    /**
+     * @brief Malha regular da superfície, com vértices exatamente sobre ela.
+     *
+     * Esfera e elipsoide: icosaedro subdividido @p level vezes. Toro e sela: grade
+     * triangulada no espaço de parâmetros. Cada nível divide as arestas ao meio
+     * (≈ 4 vezes mais vértices).
+     */
     Mesh3d makeMesh(const Surface &surface, int level);
 
-    // Leva um ponto próximo de volta para a superfície.
+    /** @brief Leva um ponto próximo de volta para a superfície (não necessariamente o mais próximo). */
     Vec3d projectToSurface(const Surface &surface, const Vec3d &p);
 
-    // Normal unitária no ponto (que deve estar na superfície).
+    /** @brief Normal unitária em @p p, que deve estar sobre a superfície. */
     Vec3d surfaceNormal(const Surface &surface, const Vec3d &p);
 
-    // Curvaturas exatas no ponto (que deve estar na superfície).
+    /** @brief Curvatura gaussiana analítica em @p p, que deve estar sobre a superfície. */
     double exactGaussianCurvature(const Surface &surface, const Vec3d &p);
+
+    /** @brief Curvatura média analítica em @p p, que deve estar sobre a superfície. */
     double exactMeanCurvature(const Surface &surface, const Vec3d &p);
 
-    // ── Perturbações (irregularidade controlada e reprodutível) ─────────────
-
-    // Move cada vértice interior na direção tangente, até `amount * h`
-    // (h = tamanho médio das arestas), e o projeta de volta na superfície.
-    // A malha continua sobre a superfície, mas os triângulos ficam irregulares.
+    /**
+     * @brief Desloca cada vértice interior na direção tangente e o projeta de volta na superfície.
+     *
+     * O deslocamento tem direção uniforme no plano tangente e comprimento uniforme em
+     * [0, amount·h], com h o comprimento médio das arestas. Os vértices continuam sobre a superfície.
+     *
+     * @param amount Deslocamento máximo, em frações de h.
+     * @param seed Semente do gerador pseudoaleatório.
+     */
     void jitterTangential(Mesh3d &mesh, const Surface &surface, double amount, std::uint32_t seed);
 
-    // Desloca cada vértice interior na direção normal, com desvio padrão `amount * h`.
-    // Os vértices saem da superfície (ruído geométrico).
+    /**
+     * @brief Desloca cada vértice interior na direção normal, com distribuição normal de desvio amount·h.
+     *
+     * Os vértices saem da superfície (ruído geométrico).
+     *
+     * @param amount Desvio padrão, em frações do comprimento médio das arestas h.
+     * @param seed Semente do gerador pseudoaleatório.
+     */
     void addNormalNoise(Mesh3d &mesh, const Surface &surface, double amount, std::uint32_t seed);
 
 } // namespace curvature

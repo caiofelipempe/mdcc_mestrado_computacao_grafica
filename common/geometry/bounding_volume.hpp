@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file bounding_volume.hpp
+ * @brief Volumes envolventes: interface BoundingVolume e caixa alinhada aos eixos (AABB).
+ */
+
 #include "mesh.hpp"
 #include "algebric_vector.hpp"
 

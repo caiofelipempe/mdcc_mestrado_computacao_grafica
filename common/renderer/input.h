@@ -1,9 +1,15 @@
 #pragma once
 
+/**
+ * @file input.h
+ * @brief Estado de teclado, mouse e gamepad lido a cada quadro.
+ */
+
 #include <array>
 #include <cctype>
 #include <cstdint>
 
+/** @brief Teclas especiais, a partir de 256; de Escape a End os códigos coincidem com os do GLFW (m_keys é indexado pelo código GLFW). */
 enum class Key : std::uint16_t
 {
     Escape = 256,
@@ -97,10 +103,12 @@ enum class GamepadAxis : std::uint8_t
     RightTrigger
 };
 
+/** @brief Estado de entrada atualizado pelos callbacks da janela. */
 struct InputState
 {
 public:
 
+    /** @brief Tecla alfanumérica pressionada (sem distinção de maiúsculas). */
     [[nodiscard]]
     bool pressed(char key) const
     {
@@ -186,6 +194,7 @@ public:
         return m_scrollOffset;
     }
 
+    /** @brief Zera os acumuladores do quadro (rolagem). */
     void resetFrameData()
     {
         m_scrollOffset = 0.0;
@@ -204,5 +213,5 @@ public:
     double m_mouseX{0.0};
     double m_mouseY{0.0};
 
-    double m_scrollOffset{0.0};
+    double m_scrollOffset{0.0}; ///< Rolagem vertical acumulada no quadro.
 };

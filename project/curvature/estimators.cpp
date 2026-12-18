@@ -22,7 +22,7 @@ namespace curvature
     {
         const auto &V = mesh.vertices();
 
-        // Soma dos ângulos de cada vértice em todas as faces vizinhas
+        // Σ θ_{i,f}: soma dos ângulos internos do vértice i nas faces incidentes
         std::vector<double> angleSum(V.size(), 0.0);
         for (const auto &f : mesh.faces())
             for (int k = 0; k < 3; ++k)
@@ -48,8 +48,8 @@ namespace curvature
         const auto &V = mesh.vertices();
         std::vector<Vec3d> laplacian(V.size(), Vec3d{0.0, 0.0, 0.0});
 
-        // Cada canto k de um triângulo contribui com cot(θ_k) para a aresta oposta (i, j).
-        // Somando os dois triângulos da aresta: (cot α + cot β).
+        // O canto c de cada triângulo contribui com cot(θ_c) para a aresta oposta (i, j);
+        // somando os dois triângulos que compartilham a aresta obtém-se (cot α + cot β).
         for (const auto &f : mesh.faces())
             for (int k = 0; k < 3; ++k)
             {
@@ -88,7 +88,6 @@ namespace curvature
         static const std::vector<Estimator> estimators = {
             {"deficit_angular", Quantity::Gaussian, gaussianAngleDefect},
             {"laplaciano_cotangente", Quantity::Mean, meanCotangentLaplacian},
-            // TODO (E2): estimador por ajuste local (quádrica / tensor de curvatura)
         };
         return estimators;
     }

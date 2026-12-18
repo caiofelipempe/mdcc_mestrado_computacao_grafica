@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file shape.hpp
+ * @brief Sólidos primitivos centrados na origem com eixo de revolução y.
+ */
+
 #include "algebric_vector.hpp"
 
 #include <cmath>
@@ -58,7 +63,7 @@ namespace geometry
             return m_edgeLength * m_edgeLength * m_edgeLength / (6.0f * std::numbers::sqrt2_v<float>);
         }
 
-        // Inscrito no cubo de lado edgeLength / sqrt(2).
+        /// Inscrito no cubo de lado edgeLength / sqrt(2).
         [[nodiscard]] Vec3f boundSize() const override
         {
             const float d = m_edgeLength / std::numbers::sqrt2_v<float>;
@@ -166,7 +171,7 @@ namespace geometry
         float &height() { return m_height; }
         const float &height() const { return m_height; }
 
-        // Cilindro lateral + uma esfera completa (as duas semiesferas).
+        /// Cilindro lateral + uma esfera completa (as duas semiesferas).
         [[nodiscard]] float area() const override
         {
             return 2.0f * std::numbers::pi_v<float> * m_radius * (m_height + 2.0f * m_radius);

@@ -1,5 +1,8 @@
-// App "Curvatura": mostra a curvatura estimada, a exata, o erro e a qualidade
-// da malha como mapa de cores, para inspecionar onde os estimadores falham.
+/**
+ * @file curvature_app.cpp
+ * @brief App que pinta sobre as superfícies analíticas a curvatura estimada, a exata,
+ *        o erro absoluto e os indicadores de qualidade da malha.
+ */
 
 #include "app.hpp"
 
@@ -36,7 +39,7 @@ namespace
         "H estimado (Laplaciano cotangente)", "H exato", "Erro de H",
         "Angulo minimo (graus)"};
 
-    // Percentil 98 do valor absoluto: escala robusta a poucos vértices extremos
+    /** @brief Percentil 98 de |valor| nos vértices interiores: escala de cores pouco sensível a extremos isolados. */
     double robustRange(const std::vector<double> &values, const std::vector<bool> &boundary)
     {
         std::vector<double> abs;
@@ -54,6 +57,7 @@ namespace
 
 } // namespace
 
+/** @brief App de visualização da curvatura e do erro dos estimadores. */
 class CurvatureApp : public App
 {
 public:
@@ -61,7 +65,7 @@ public:
 
     const char *name() const override { return "Curvatura"; }
 
-    // A malha já está gravada em m_faces e m_edges: aqui só pede para desenhar
+    // A cena gravada em m_faces e m_edges é reutilizada; os buffers só são reenviados quando mudam
     void render(DrawerVulkan &drawer) override
     {
         drawer.draw(m_faces);
@@ -136,7 +140,7 @@ public:
     }
 
 private:
-    // Refaz malha, estimativas e cores a partir dos parâmetros da interface
+    /** @brief Recalcula malha, estimativas, erros e cores a partir dos parâmetros da interface. */
     void rebuild()
     {
         m_rebuild.start();
@@ -187,8 +191,8 @@ private:
             return signedValue ? divergingColor(value[i], m_range) : sequentialColor(value[i] / m_range);
         };
 
-        // Grava triângulos e arestas (float) nos drawers da cena; o renderer
-        // só copia para a GPU de novo porque eles mudaram
+        // Regrava triângulos e arestas nos drawers da cena; a nova versão dos drawers
+        // faz o renderer reenviar os vértices para a GPU
         std::vector<Vec3f> points;
         std::vector<Color> colors;
         for (const auto &f : m_mesh.faces())
@@ -212,7 +216,6 @@ private:
         m_rebuild.stop();
     }
 
-    // Parâmetros da interface
     Surface m_surface;
     int m_level = 3;
     float m_jitter = 0.0f;
@@ -223,15 +226,13 @@ private:
     float m_range = 1.0f;
     bool m_showEdges = true;
 
-    // Dados calculados
     Mesh3d m_mesh;
     double m_h = 0.0;
     int m_euler = 0;
     ErrorStats m_errorK, m_errorH;
 
-    // Cena gravada (vai para a GPU só quando muda)
-    DrawerVulkan m_faces;
-    DrawerVulkan m_edges;
+    DrawerVulkan m_faces; ///< Triângulos coloridos (cena gravada).
+    DrawerVulkan m_edges; ///< Arestas da malha (cena gravada).
     RebuildControl m_rebuild;
 };
 

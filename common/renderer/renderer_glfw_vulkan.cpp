@@ -18,6 +18,11 @@
 #include <string>
 #include <thread>
 
+/**
+ * @file renderer_glfw_vulkan.cpp
+ * @brief Implementação do RendererGlfwVulkan.
+ */
+
 // SPIR-V dos shaders, gerado pelo CMake a partir de shaders/basic.vert e basic.frag
 #include "basic_vert.h"
 #include "basic_frag.h"
@@ -28,7 +33,7 @@
 namespace
 {
 
-    // Layout idêntico ao bloco push_constant dos shaders
+    /** @brief Layout idêntico ao bloco push_constant dos shaders. */
     struct PushConstants
     {
         float viewProj[16];
@@ -43,7 +48,10 @@ namespace
                                      " (codigo " + std::to_string(result) + ")");
     }
 
-    // Procura um tipo de memória da GPU que aceite o recurso e tenha as propriedades pedidas
+    /**
+     * @brief Índice de um tipo de memória permitido por @p typeBits que tenha todas as @p properties.
+     * @return Índice encontrado, ou UINT32_MAX se nenhum servir.
+     */
     std::uint32_t findMemoryType(VkPhysicalDevice gpu, std::uint32_t typeBits,
                                  VkMemoryPropertyFlags properties)
     {
@@ -60,8 +68,11 @@ namespace
         throw std::runtime_error("Vulkan: nenhum tipo de memoria adequado");
     }
 
-    // Matriz de perspectiva para o Vulkan (profundidade de 0 a 1), coluna-maior.
-    // O eixo Y é invertido pelo viewport com altura negativa (ver recordCommands).
+    /**
+     * @brief Matriz de perspectiva coluna-maior com profundidade em [0, 1] (convenção Vulkan).
+     *
+     * O eixo y não é invertido aqui: a inversão é feita pelo viewport de altura negativa.
+     */
     void perspective(float out[16], float fovDegrees, float aspect, float n, float f)
     {
         const float t = 1.0f / std::tan(fovDegrees * 3.14159265f / 360.0f);
@@ -73,7 +84,7 @@ namespace
         out[14] = n * f / (n - f);
     }
 
-    // Equivalente ao gluLookAt, coluna-maior
+    /** @brief Matriz de vista coluna-maior equivalente a gluLookAt. */
     void lookAt(float out[16], const geometry::Vec3f &eye,
                 const geometry::Vec3f &target, const geometry::Vec3f &up)
     {
@@ -87,7 +98,7 @@ namespace
         out[3] = 0.0f, out[7] = 0.0f, out[11] = 0.0f, out[15] = 1.0f;
     }
 
-    // out = a * b (coluna-maior)
+    /** @brief out = a·b para matrizes 4x4 coluna-maior. */
     void multiply(float out[16], const float a[16], const float b[16])
     {
         for (int col = 0; col < 4; ++col)
@@ -258,8 +269,11 @@ void RendererGlfwVulkan::createInstance()
     check(vkCreateInstance(&info, nullptr, &m_instance), "vkCreateInstance");
 }
 
-// Escolhe uma GPU que tenha uma fila capaz de desenhar e apresentar na janela.
-// Prefere GPUs reais a implementações em CPU (ex.: lavapipe).
+/**
+ * @brief Escolhe o dispositivo físico e a família de filas com gráficos e apresentação.
+ *
+ * Ordem de preferência: GPU dedicada > integrada > outras > CPU (llvmpipe/lavapipe).
+ */
 void RendererGlfwVulkan::pickPhysicalDevice()
 {
     std::uint32_t count = 0;
@@ -359,7 +373,7 @@ void RendererGlfwVulkan::createDevice()
         }
 }
 
-// Render pass: descreve os anexos (cor + profundidade) usados ao desenhar
+/** @brief Render pass com um anexo de cor (apresentado) e um de profundidade, numa única subpass. */
 void RendererGlfwVulkan::createRenderPass()
 {
     VkAttachmentDescription color{};
@@ -416,8 +430,11 @@ void RendererGlfwVulkan::createRenderPass()
     check(vkCreateRenderPass(m_device, &info, nullptr, &m_renderPass), "vkCreateRenderPass");
 }
 
-// Cria a swapchain (imagens da janela), o z-buffer e os framebuffers.
-// Precisa ser refeito sempre que a janela muda de tamanho.
+/**
+ * @brief Cria a swapchain, o z-buffer, as image views, os framebuffers e os semáforos por imagem.
+ *
+ * Refeita sempre que o tamanho do framebuffer muda.
+ */
 void RendererGlfwVulkan::createSwapchain()
 {
     VkSurfaceCapabilitiesKHR caps;
@@ -668,9 +685,10 @@ void RendererGlfwVulkan::createCommandsAndSync()
 //  Vulkan — por quadro
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Copia os vértices do drawer para a GPU, se mudaram desde a última cópia,
-// aumentando o buffer se preciso. Só é chamado depois de esperar a fence,
-// então a GPU não está usando os buffers.
+/**
+ * Chamado depois da espera pela fence do quadro anterior: a GPU não está lendo
+ * nenhum buffer, então a cópia e a realocação são seguras.
+ */
 void RendererGlfwVulkan::uploadVertices(const DrawerVulkan &drawer)
 {
     VertexBuffer &vb = m_vertexBuffers[drawer.m_id];
@@ -723,8 +741,7 @@ void RendererGlfwVulkan::uploadVertices(const DrawerVulkan &drawer)
     vb.version = drawer.m_version;
 }
 
-// Libera os buffers dos drawers que não foram desenhados neste quadro
-// (ex.: a cena de um app que não está aberto, ou um drawer destruído)
+/** Remove buffers de drawers destruídos ou de cenas não desenhadas no quadro (por exemplo, de um app inativo). */
 void RendererGlfwVulkan::freeUnusedBuffers()
 {
     for (auto it = m_vertexBuffers.begin(); it != m_vertexBuffers.end();)
@@ -1113,8 +1130,7 @@ void RendererGlfwVulkan::windowSizeCallback(GLFWwindow *window, int width, int h
     self->onWindowResize(width, height);
 }
 
-// Chamado quando o conteúdo da janela foi perdido (ex.: ao ser descoberta por outra janela) e
-// precisa ser redesenhado, mesmo sem nenhuma entrada do usuário.
+/** @brief Conteúdo da janela perdido (por exemplo, ao ser descoberta): repassa a onWindowRefresh(). */
 void RendererGlfwVulkan::windowRefreshCallback(GLFWwindow *window)
 {
     auto *self = static_cast<RendererGlfwVulkan *>(glfwGetWindowUserPointer(window));

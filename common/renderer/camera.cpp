@@ -67,8 +67,12 @@ void Camera::orbit(
     m_viewDirty = true;
 }
 
-// Leva um ponto da tela para a esfera do arcball, em coordenadas da câmera
-// (x para a direita, y para cima, z saindo da tela em direção ao observador).
+/**
+ * @brief Projeta um ponto da tela na esfera unitária do arcball, em coordenadas da câmera.
+ *
+ * x para a direita, y para cima e z saindo da tela em direção ao observador.
+ * Pontos fora do círculo são levados ao equador (z = 0).
+ */
 static geometry::Vec3f arcballPoint(
     float x, float y,
     float centerX, float centerY,

@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file octree.hpp
+ * @brief Octree de ocupação construída por classificação de células contra um sólido.
+ */
+
 #include "mesh.hpp"
 #include "shape_to_mesh.hpp"
 #include "bounding_volume.hpp"

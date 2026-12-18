@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file csg.hpp
+ * @brief Árvore CSG (união, interseção e diferença) de primitivas, com pertinência, raycast e serialização textual.
+ */
+
 #include "rotator3.hpp"
 #include "result.hpp"
 #include "shape.hpp"
@@ -35,7 +40,7 @@ namespace geometry
         Difference
     };
 
-    // Nó folha: shape posicionado em `origin` e orientado por `rotator`.
+    /// Nó folha: shape posicionado em `origin` e orientado por `rotator`.
     struct CsgPrimitive
     {
         std::unique_ptr<Shape> shape;
@@ -43,7 +48,7 @@ namespace geometry
         Rot3f rotator;
     };
 
-    // Nó interno: combina os dois filhos. Difference = left - right.
+    /// Nó interno: combina os dois filhos. Difference = left - right.
     struct CsgOperation
     {
         CsgOp op;
@@ -51,9 +56,9 @@ namespace geometry
         CsgPtr right;
     };
 
-    // Resultado do raio: primeira entrada no sólido e a saída correspondente.
-    // As normais são unitárias, externas ao sólido, em coordenadas de mundo.
-    // `normalEnter` é zero se a origem do raio já está dentro do sólido.
+    /// Resultado do raio: primeira entrada no sólido e a saída correspondente.
+    /// As normais são unitárias, externas ao sólido, em coordenadas de mundo.
+    /// `normalEnter` é zero se a origem do raio já está dentro do sólido.
     struct RayHit
     {
         float tEnter;
@@ -71,8 +76,8 @@ namespace geometry
             return v.sqrNorm() < 1e-20f ? kZero : v.normalized();
         }
 
-        // Teste de pertinência no espaço local do shape (centrado na origem,
-        // eixo Y como eixo de revolução).
+        /// Teste de pertinência no espaço local do shape (centrado na origem,
+        /// eixo Y como eixo de revolução).
         inline bool inside(const Shape &shape, const Vec3f &p)
         {
             using std::abs;
@@ -127,21 +132,21 @@ namespace geometry
 
         /* ---- Raytest: intervalos de t em que o raio está dentro do sólido ---- */
 
-        // [t0, t1] dentro do sólido, com as normais externas do sólido em cada
-        // ponta (n0 na entrada, n1 na saída). Normal zero onde t é infinito.
+        /// [t0, t1] dentro do sólido, com as normais externas do sólido em cada
+        /// ponta (n0 na entrada, n1 na saída). Normal zero onde t é infinito.
         struct Interval
         {
             float t0, t1;
             Vec3f n0, n1;
         };
 
-        using Intervals = std::vector<Interval>; // ordenados e disjuntos
+        using Intervals = std::vector<Interval>; ///< Intervalos ordenados e disjuntos.
 
         inline constexpr float kInf = std::numeric_limits<float>::infinity();
 
-        // Conjunto { t : A t² + B t + C <= 0 } = { t : f(o + t d) <= 0 }.
-        // `grad(t)` devolve o gradiente espacial de f no ponto o + t d, que
-        // aponta para fora do sólido; ele define a normal em cada fronteira.
+        /// Conjunto { t : A t² + B t + C <= 0 } = { t : f(o + t d) <= 0 }.
+        /// `grad(t)` devolve o gradiente espacial de f no ponto o + t d, que
+        /// aponta para fora do sólido; ele define a normal em cada fronteira.
         template <class Grad>
         Intervals quadraticLE0(float A, float B, float C, Grad grad)
         {
@@ -175,7 +180,7 @@ namespace geometry
                             : Intervals{make(-kInf, t0), make(t1, kInf)};
         }
 
-        // Semiespaço { p : n . p <= c }; a normal externa é n.
+        /// Semiespaço { p : n . p <= c }; a normal externa é n.
         inline Intervals halfSpace(const Vec3f &o, const Vec3f &d, const Vec3f &n, float c)
         {
             return quadraticLE0(0.0f, n.dot(d), n.dot(o) - c, [&](float)
@@ -229,7 +234,7 @@ namespace geometry
             return out;
         }
 
-        // A - B. Onde a fronteira vem de B, a normal do resultado é -n de B.
+        /// A - B. Onde a fronteira vem de B, a normal do resultado é -n de B.
         inline Intervals subtract(const Intervals &a, const Intervals &b)
         {
             Intervals out;
@@ -255,14 +260,14 @@ namespace geometry
             return out;
         }
 
-        // |y| <= half
+        /// |y| <= half
         inline Intervals slabY(const Vec3f &o, const Vec3f &d, float half)
         {
             return intersect(halfSpace(o, d, Vec3f{0.0f, 1.0f, 0.0f}, half),
                              halfSpace(o, d, Vec3f{0.0f, -1.0f, 0.0f}, half));
         }
 
-        // Esfera de raio r centrada em (0, cy, 0).
+        /// Esfera de raio r centrada em (0, cy, 0).
         inline Intervals sphereAt(const Vec3f &o, const Vec3f &d, float cy, float r)
         {
             const Vec3f c{0.0f, cy, 0.0f};
@@ -272,7 +277,7 @@ namespace geometry
                                 { return o + d * t - c; });
         }
 
-        // Cilindro infinito em torno do eixo Y: x² + z² <= r².
+        /// Cilindro infinito em torno do eixo Y: x² + z² <= r².
         inline Intervals lateralCylinder(const Vec3f &o, const Vec3f &d, float r)
         {
             return quadraticLE0(d[0] * d[0] + d[2] * d[2],
@@ -285,9 +290,9 @@ namespace geometry
                                 });
         }
 
-        // Interseção do raio (no espaço local do shape) com o sólido. Todos os
-        // shapes são convexos, mas a capsule e o cone são montados por união e
-        // recorte, então o resultado é sempre uma lista.
+        /// Interseção do raio (no espaço local do shape) com o sólido. Todos os
+        /// shapes são convexos, mas a capsule e o cone são montados por união e
+        /// recorte, então o resultado é sempre uma lista.
         inline Intervals shapeIntervals(const Shape &shape, const Vec3f &o, const Vec3f &d)
         {
             if (dynamic_cast<const Block *>(&shape))
@@ -382,7 +387,7 @@ namespace geometry
             }
         }
 
-        // Tag(Ps(x,y,z),Tr(x,y,z,w),args...)
+        /// Tag(Ps(x,y,z),Tr(x,y,z,w),args...)
         inline std::string primitiveToString(const CsgPrimitive &p)
         {
             const Shape &s = *p.shape;
@@ -451,16 +456,16 @@ namespace geometry
         explicit CsgNode(CsgPrimitive primitive) : m_data(std::move(primitive)) {}
         explicit CsgNode(CsgOperation operation) : m_data(std::move(operation)) {}
 
-        // Constrói a partir da expressão textual (ver toString). Lança
-        // std::invalid_argument se o texto for inválido.
+        /// Constrói a partir da expressão textual (ver toString). Lança
+        /// std::invalid_argument se o texto for inválido.
         explicit CsgNode(std::string_view text);
 
-        // Versão sem exceção: o erro é a mensagem do parser.
+        /// Versão sem exceção: o erro é a mensagem do parser.
         [[nodiscard]] static Result<CsgPtr, std::string> parse(std::string_view text);
 
-        // Expressão textual do sólido, ex.: U(Es(Ps(0,0,0),Tr(1,0,0,0),2),Cx(...)).
-        // U = união, D = diferença, I = interseção; Ps = posição, Tr = rotação
-        // (quaternion x,y,z,w, como no Rot3f).
+        /// Expressão textual do sólido, ex.: U(Es(Ps(0,0,0),Tr(1,0,0,0),2),Cx(...)).
+        /// U = união, D = diferença, I = interseção; Ps = posição, Tr = rotação
+        /// (quaternion x,y,z,w, como no Rot3f).
         [[nodiscard]] std::string toString() const
         {
             return std::visit(
@@ -481,7 +486,7 @@ namespace geometry
         [[nodiscard]] const Data &data() const noexcept { return m_data; }
         [[nodiscard]] bool isPrimitive() const noexcept { return std::holds_alternative<CsgPrimitive>(m_data); }
 
-        // Ponto (em coordenadas de mundo) pertence ao sólido?
+        /// Ponto (em coordenadas de mundo) pertence ao sólido?
         [[nodiscard]] bool contains(const Vec3f &point) const
         {
             return std::visit(
@@ -514,10 +519,10 @@ namespace geometry
                 m_data);
         }
 
-        // Primeira passagem do raio pelo sólido (t >= 0), com as normais
-        // externas de entrada e saída, ou nullopt se o raio não o atinge.
-        // Se a origem já está dentro, tEnter = 0 e normalEnter = zero.
-        // `direction` não precisa ser unitária: t é medido em unidades dela.
+        /// Primeira passagem do raio pelo sólido (t >= 0), com as normais
+        /// externas de entrada e saída, ou nullopt se o raio não o atinge.
+        /// Se a origem já está dentro, tEnter = 0 e normalEnter = zero.
+        /// `direction` não precisa ser unitária: t é medido em unidades dela.
         [[nodiscard]] std::optional<RayHit> raycast(const Vec3f &origin, const Vec3f &direction) const
         {
             for (const auto &iv : rayIntervals(origin, direction))
@@ -534,8 +539,8 @@ namespace geometry
             return std::nullopt;
         }
 
-        // Menor t >= 0 tal que origin + t * direction está dentro do sólido
-        // (0 se a origem já está dentro), ou nullopt se o raio não o atinge.
+        /// Menor t >= 0 tal que origin + t * direction está dentro do sólido
+        /// (0 se a origem já está dentro), ou nullopt se o raio não o atinge.
         [[nodiscard]] std::optional<float> raytest(const Vec3f &origin, const Vec3f &direction) const
         {
             if (const auto hit = raycast(origin, direction))
@@ -545,8 +550,8 @@ namespace geometry
         }
 
     private:
-        // Intervalos de t (ordenados, disjuntos) em que o raio está dentro do
-        // sólido, em coordenadas de mundo.
+        /// Intervalos de t (ordenados, disjuntos) em que o raio está dentro do
+        /// sólido, em coordenadas de mundo.
         [[nodiscard]] detail::Intervals rayIntervals(const Vec3f &o, const Vec3f &d) const
         {
             return std::visit(
@@ -630,7 +635,7 @@ namespace geometry
         struct ShapeSpec
         {
             std::string_view tag;
-            std::size_t arity;                           // argumentos depois de Ps e Tr
+            std::size_t arity;                           ///< Número de argumentos depois de Ps e Tr.
             std::unique_ptr<Shape> (*make)(const float *);
         };
 
@@ -651,7 +656,7 @@ namespace geometry
              { return std::make_unique<RegularTetrahedron>(a[0]); }},
         }};
 
-        // Descida recursiva; lança std::invalid_argument com a posição do erro.
+        /// Descida recursiva; lança std::invalid_argument com a posição do erro.
         class CsgParser
         {
         public:
@@ -711,7 +716,7 @@ namespace geometry
                 return v;
             }
 
-            // name(n1,...,nN), com N <= 4
+            /// name(n1,...,nN), com N <= 4
             std::array<float, 4> tagged(std::string_view name, std::size_t n)
             {
                 if (tag() != name)

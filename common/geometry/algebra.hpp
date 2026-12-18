@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file algebra.hpp
+ * @brief Conceitos numéricos e operações elementares sobre vetores de tamanho fixo ou dinâmico.
+ */
+
 #include <array>
 #include <cmath>
 #include <concepts>
@@ -31,7 +36,7 @@ namespace geometry
 
     /* ================= STORAGE ================= */
 
-    // N == 0 -> tamanho dinâmico
+    /// N == 0 -> tamanho dinâmico
     template <typename T, std::size_t N>
     using LinearStorage = std::conditional_t<N == 0, std::vector<T>, std::array<T, N>>;
 
@@ -62,7 +67,7 @@ namespace geometry
         return detail::zipWith<T, N>(a, b, [](const T &x, const T &y) { return x - y; });
     }
 
-    // Produto elemento a elemento
+    /// Produto elemento a elemento
     template <Scalar T, std::size_t N>
     [[nodiscard]] LinearStorage<T, N> mul(const LinearStorage<T, N> &a, const LinearStorage<T, N> &b)
     {

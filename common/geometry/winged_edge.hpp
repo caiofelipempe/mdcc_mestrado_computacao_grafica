@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file winged_edge.hpp
+ * @brief Sólido em winged-edge construído com operadores de Euler (MVFS, MEV, MEF, KEMR).
+ */
+
 #include "mesh.hpp"
 #include "rotator3.hpp"
 
@@ -12,15 +17,16 @@
 
 namespace geometry::winged
 {
-    // Índices nos vetores V, E e F (-1 = nenhum).
+    /// Índices nos vetores V, E e F (-1 = nenhum).
     using VId = int;
     using EId = int;
     using FId = int;
 
+    /** @brief Aresta orientada: aresta @p e percorrida pelo lado @p s. */
     struct Dart
     {
-        EId e;
-        int s; // lado: 0 ou 1
+        EId e; ///< Aresta.
+        int s; ///< Lado: 0 (v[0] -> v[1]) ou 1 (v[1] -> v[0]).
         bool operator==(const Dart &) const = default;
     };
 
@@ -32,15 +38,15 @@ namespace geometry::winged
 
     struct Edge
     {
-        std::array<VId, 2> v;          // v[0] -> v[1]
-        std::array<FId, 2> f;          // face de cada lado
-        std::array<EId, 2> next, prev; // asas, por lado
-        bool alive = true;             // false depois do KEMR
+        std::array<VId, 2> v;          ///< Vértices; o lado 0 vai de v[0] para v[1].
+        std::array<FId, 2> f;          ///< Face de cada lado.
+        std::array<EId, 2> next, prev; ///< Asas: próxima e anterior no ciclo de cada lado.
+        bool alive = true;             ///< false depois de removida por KEMR.
     };
 
     struct Face
     {
-        std::vector<Dart> loops; // um dart de cada ciclo da face (mais de um = face com anéis)
+        std::vector<Dart> loops; ///< Um dart de cada ciclo da face; mais de um indica face com anéis.
     };
 
     class Solid
@@ -52,14 +58,14 @@ namespace geometry::winged
 
         // ───────────────────────── operadores de Euler ─────────────────────────
 
-        // Make Vertex Face Solid: sólido mínimo com 1 vértice e 1 face (vértice 0, face 0).
+        /// Make Vertex Face Solid: sólido mínimo com 1 vértice e 1 face (vértice 0, face 0).
         void MVFS(const Vec3f &p)
         {
             V.push_back({p});
             F.push_back({});
         }
 
-        // Make Edge Vertex: cria um vértice em p ligado a v por uma nova aresta dentro da face f.
+        /// Make Edge Vertex: cria um vértice em p ligado a v por uma nova aresta dentro da face f.
         VId MEV(FId f, VId v, const Vec3f &p)
         {
             VId w = int(V.size());
@@ -86,8 +92,8 @@ namespace geometry::winged
             return w;
         }
 
-        // Make Edge Face: liga v1 a v2 (mesmo ciclo da face f) e divide f em duas.
-        // A face nova fica com o trecho v1 ... v2; f fica com o resto. Devolve a face nova.
+        /// Make Edge Face: liga v1 a v2 (mesmo ciclo da face f) e divide f em duas.
+        /// A face nova fica com o trecho v1 ... v2; f fica com o resto. Devolve a face nova.
         FId MEF(FId f, VId v1, VId v2)
         {
             auto [loop1, in1] = find(f, v1);
@@ -111,8 +117,8 @@ namespace geometry::winged
             return g;
         }
 
-        // Kill Edge Make Ring: remove uma ponte (aresta com a mesma face dos dois lados), partindo
-        // o ciclo em dois. O ciclo que passa por ringVertex vira um anel novo da face.
+        /// Kill Edge Make Ring: remove uma ponte (aresta com a mesma face dos dois lados), partindo
+        /// o ciclo em dois. O ciclo que passa por ringVertex vira um anel novo da face.
         void KEMR(EId e, VId ringVertex)
         {
             Edge &ed = E[e];
@@ -136,7 +142,7 @@ namespace geometry::winged
 
         struct Lamina { FId front, back; };
 
-        // Polígono plano com duas faces. `front` percorre pts na ordem dada; `back`, ao contrário.
+        /// Polígono plano com duas faces. `front` percorre pts na ordem dada; `back`, ao contrário.
         Lamina lamina(const std::vector<Vec3f> &pts)
         {
             MVFS(pts[0]);
@@ -148,8 +154,8 @@ namespace geometry::winged
             return {front, back};
         }
 
-        // Varredura: de cada vértice de f sobe uma aresta (MEV) até map(posição) e fecha cada lado
-        // com um quadrilátero (MEF). Devolve a nova tampa, que fica no lugar de f.
+        /// Varredura: de cada vértice de f sobe uma aresta (MEV) até map(posição) e fecha cada lado
+        /// com um quadrilátero (MEF). Devolve a nova tampa, que fica no lugar de f.
         template <class Map>
         FId sweep(FId f, Map map)
         {
@@ -234,7 +240,8 @@ namespace geometry::winged
 
         std::array<VId, 2> EV(EId e) const { return E[e].v; }
         std::array<FId, 2> EF(EId e) const { return E[e].f; }
-        std::vector<EId> EE(EId e) const // arestas que tocam e (por vértice)
+        /// Arestas que compartilham um vértice com @p e.
+        std::vector<EId> EE(EId e) const
         {
             std::vector<EId> r;
             for (VId v : E[e].v)
@@ -310,7 +317,7 @@ namespace geometry::winged
             return m;
         }
 
-        // V - E + F - R (R = anéis); vale 2 para um sólido fechado sem buracos.
+        /// V - E + F - R (R = anéis); vale 2 para um sólido fechado sem buracos.
         int euler() const
         {
             int edges = int(std::ranges::count_if(E, [](const Edge &e) { return e.alive; }));
@@ -334,7 +341,7 @@ namespace geometry::winged
         FId face(Dart d) const { return E[d.e].f[d.s]; }
         Dart twin(Dart d) const { return {d.e, 1 - d.s}; }
 
-        // A asa guarda só a aresta; o lado é aquele que começa onde d termina.
+        /// A asa guarda só a aresta; o lado é aquele que começa onde d termina.
         Dart next(Dart d) const
         {
             EId n = E[d.e].next[d.s];
@@ -345,14 +352,14 @@ namespace geometry::winged
             EId p = E[d.e].prev[d.s];
             return {p, E[p].v[1] == start(d) ? 0 : 1};
         }
-        // Faz b vir depois de a no ciclo (end(a) == start(b)).
+        /// Faz b vir depois de a no ciclo (end(a) == start(b)).
         void link(Dart a, Dart b)
         {
             E[a.e].next[a.s] = b.e;
             E[b.e].prev[b.s] = a.e;
         }
 
-        // Darts de um ciclo, a partir de d0.
+        /// Darts de um ciclo, a partir de d0.
         std::vector<Dart> cycle(Dart d0) const
         {
             std::vector<Dart> r;
@@ -361,7 +368,7 @@ namespace geometry::winged
             return r;
         }
 
-        // Darts de todos os ciclos da face f.
+        /// Darts de todos os ciclos da face f.
         std::vector<Dart> boundary(FId f) const
         {
             std::vector<Dart> r;
@@ -371,7 +378,7 @@ namespace geometry::winged
             return r;
         }
 
-        // Darts que saem de v, girando em torno dele.
+        /// Darts que saem de v, girando em torno dele.
         std::vector<Dart> around(VId v) const
         {
             std::vector<Dart> r;
@@ -382,7 +389,7 @@ namespace geometry::winged
             return r;
         }
 
-        // Primeiro dart da face f que chega em v, e o índice do ciclo onde ele está.
+        /// Primeiro dart da face f que chega em v, e o índice do ciclo onde ele está.
         struct Found { int loop; Dart in; };
         Found find(FId f, VId v) const
         {
@@ -392,7 +399,7 @@ namespace geometry::winged
             throw std::invalid_argument("vértice não está na face");
         }
 
-        // Índice do ciclo da face f que contém d.
+        /// Índice do ciclo da face f que contém d.
         int loopOf(FId f, Dart d) const
         {
             for (int i = 0; i < int(F[f].loops.size()); ++i)

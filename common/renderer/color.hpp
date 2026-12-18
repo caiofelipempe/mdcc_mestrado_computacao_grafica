@@ -1,7 +1,11 @@
-// color.hpp
+/**
+ * @file color.hpp
+ * @brief Cor RGBA em ponto flutuante.
+ */
 
 #pragma once
 
+/** @brief Cor RGBA com componentes em [0, 1]. */
 struct Color {
     float r;
     float g;

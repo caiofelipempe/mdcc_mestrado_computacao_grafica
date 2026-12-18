@@ -1,10 +1,20 @@
-// result.hpp
 #pragma once
+
+/**
+ * @file result.hpp
+ * @brief Tipo de retorno para operações que podem falhar.
+ */
 
 #include <expected>
 #include <optional>
 #include <type_traits>
 
+/**
+ * @brief Resultado de uma operação que pode falhar.
+ *
+ * std::optional<T> se E é void; std::expected<T, E> caso contrário;
+ * T puro quando Safe é false.
+ */
 template <typename T, typename E = void, bool Safe = true>
 using Result =
     std::conditional_t<

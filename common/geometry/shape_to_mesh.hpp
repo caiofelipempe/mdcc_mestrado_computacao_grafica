@@ -1,5 +1,10 @@
 #pragma once
 
+/**
+ * @file shape_to_mesh.hpp
+ * @brief Conversão dos sólidos primitivos em malhas triangulares.
+ */
+
 #include "mesh.hpp"
 #include "shape.hpp"
 
@@ -21,7 +26,7 @@ namespace geometry
         // os polos: só o y deles é usado (raio tratado como zero).
         using Profile = std::vector<std::pair<float, float>>;
 
-        // Sólido de revolução em torno do eixo Y.
+        /// Sólido de revolução em torno do eixo Y.
         inline Mesh3f revolve(const Profile &profile, int segments)
         {
             Mesh3f mesh;
@@ -63,7 +68,7 @@ namespace geometry
         }
     } // namespace detail
 
-    // Block (e Cube, que herda de Block): centrado na origem.
+    /// Block (e Cube, que herda de Block): centrado na origem.
     [[nodiscard]] inline Mesh3f toMesh(const Block &block)
     {
         Mesh3f mesh;
@@ -142,7 +147,7 @@ namespace geometry
         return detail::revolve({{0.0f, -h}, {r, -h}, {0.0f, h}}, segments);
     }
 
-    // Duas semiesferas ligadas por um trecho cilíndrico de altura height().
+    /// Duas semiesferas ligadas por um trecho cilíndrico de altura height().
     [[nodiscard]] inline Mesh3f toMesh(const Capsule &capsule, int segments = DefaultSegments)
     {
         const float r = capsule.radius();
