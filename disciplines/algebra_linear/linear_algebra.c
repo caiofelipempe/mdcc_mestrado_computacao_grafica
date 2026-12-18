@@ -1096,7 +1096,7 @@ EigenPair eigen_inverse_power(const Matrix *a, double shift, const double *v0, d
     return r;
 }
 
-// --- métodos para todos os autopares (simétricas) ---
+// --- métodos para todos os autopares ---
 
 // Raiz da soma dos quadrados fora da diagonal.
 static double off_diagonal_norm(const Matrix *m)
@@ -1169,9 +1169,45 @@ static bool is_symmetric_scaled(const Matrix *a)
     return matrix_is_symmetric(a, 1e-12 * fmax(1.0, matrix_frobenius_norm(a)));
 }
 
+// Raiz da soma dos quadrados abaixo da diagonal.
+static double lower_norm(const Matrix *m)
+{
+    double s = 0.0;
+    for (size_t i = 1; i < m->rows; ++i)
+        for (size_t j = 0; j < i; ++j)
+            s += matrix_get(m, i, j) * matrix_get(m, i, j);
+    return sqrt(s);
+}
+
+// Autovetores de uma triangular superior t: a coluna k resolve (T − tₖₖ·I)·y = 0 com
+// yₖ = 1 e yⱼ = 0 para j > k (substituição regressiva). Quando tᵢᵢ ≈ tₖₖ (autovalor
+// repetido) a equação não determina yᵢ, e yᵢ = 0 é uma escolha válida.
+static Matrix *triangular_eigenvectors(const Matrix *t)
+{
+    const size_t n = t->rows;
+    const double small = 1e-8 * fmax(1.0, matrix_frobenius_norm(t));
+    Matrix *y = matrix_create(n, n);
+    if (!y)
+        return NULL;
+
+    for (size_t k = 0; k < n; ++k)
+    {
+        matrix_set(y, k, k, 1.0);
+        for (size_t i = k; i-- > 0;)
+        {
+            double s = 0.0;
+            for (size_t j = i + 1; j <= k; ++j)
+                s += matrix_get(t, i, j) * matrix_get(y, j, k);
+            const double d = matrix_get(t, i, i) - matrix_get(t, k, k);
+            matrix_set(y, i, k, fabs(d) <= small ? 0.0 : -s / d);
+        }
+    }
+    return y;
+}
+
 EigenDecomposition eigen_qr_iteration(const Matrix *a, double tol, int max_iter)
 {
-    if (!is_symmetric_scaled(a))
+    if (!matrix_is_square(a))
         return (EigenDecomposition){0};
 
     const double target = tol * fmax(1.0, matrix_frobenius_norm(a));
@@ -1180,10 +1216,10 @@ EigenDecomposition eigen_qr_iteration(const Matrix *a, double tol, int max_iter)
     if (!ak || !v)
         goto fail;
 
-    // Aₖ₊₁ = Rₖ·Qₖ = Qₖᵀ·Aₖ·Qₖ é semelhante a Aₖ e tende a ficar diagonal; o produto
-    // dos Qₖ acumula os autovetores.
+    // Aₖ₊₁ = Rₖ·Qₖ = Qₖᵀ·Aₖ·Qₖ é semelhante a Aₖ e tende a ficar triangular superior
+    // (diagonal, se A for simétrica); o produto dos Qₖ acumula V, com A = V·T·Vᵀ.
     int it = 0;
-    bool converged = off_diagonal_norm(ak) <= target;
+    bool converged = lower_norm(ak) <= target;
     while (!converged && it < max_iter)
     {
         Matrix *q, *r;
@@ -1207,10 +1243,20 @@ EigenDecomposition eigen_qr_iteration(const Matrix *a, double tol, int max_iter)
         v = vq;
 
         ++it;
-        converged = off_diagonal_norm(ak) <= target;
+        converged = lower_norm(ak) <= target;
     }
 
-    EigenDecomposition res = decomposition_from(ak, v, it, converged);
+    // Se T·y = λ·y, então A·(V·y) = λ·(V·y): os autovetores de A são V·y. Numa simétrica
+    // T é diagonal, y = eₖ e os autovetores são as próprias colunas de V.
+    Matrix *y = triangular_eigenvectors(ak);
+    Matrix *x = y ? matrix_multiply(v, y) : NULL;
+    matrix_destroy(y);
+    if (!x)
+        goto fail;
+    matrix_destroy(v);
+    normalize_columns(x);
+
+    EigenDecomposition res = decomposition_from(ak, x, it, converged);
     matrix_destroy(ak);
     return res;
 
@@ -1503,42 +1549,23 @@ static void print_pairs(const double *values, const Matrix *v)
     }
 }
 
-// Vᵀ·A·V: deve ser diagonal com os autovalores na diagonal.
+// V⁻¹·A·V: deve ser diagonal com os autovalores na diagonal. Numa simétrica V é
+// ortogonal e V⁻¹ = Vᵀ; aqui V pode ser qualquer matriz inversível.
 static void print_diagonalized(const Matrix *a, const Matrix *v)
 {
-    Matrix *vt = matrix_transpose(v);
-    Matrix *vta = vt ? matrix_multiply(vt, a) : NULL;
-    Matrix *d = vta ? matrix_multiply(vta, v) : NULL;
+    Matrix *vi = matrix_inverse_general(v);
+    Matrix *via = vi ? matrix_multiply(vi, a) : NULL;
+    Matrix *d = via ? matrix_multiply(via, v) : NULL;
 
     if (d)
     {
-        printf("  V^T A V (diagonalizada):\n");
+        printf("  V^-1 A V (diagonalizada):\n");
         print_matrix_indented(d);
     }
 
-    matrix_destroy(vt);
-    matrix_destroy(vta);
+    matrix_destroy(vi);
+    matrix_destroy(via);
     matrix_destroy(d);
-}
-
-// max |(VᵀV − I)(i, j)|: quanto os autovetores se afastam de uma base ortonormal.
-static double orthogonality_error(const Matrix *v)
-{
-    Matrix *vt = matrix_transpose(v);
-    Matrix *p = vt ? matrix_multiply(vt, v) : NULL;
-    double e = INFINITY;
-
-    if (p)
-    {
-        e = 0.0;
-        for (size_t i = 0; i < p->rows; ++i)
-            for (size_t j = 0; j < p->cols; ++j)
-                e = fmax(e, fabs(matrix_get(p, i, j) - (i == j ? 1.0 : 0.0)));
-    }
-
-    matrix_destroy(vt);
-    matrix_destroy(p);
-    return e;
 }
 
 // ---------------------------------------------------------------------------
@@ -1574,7 +1601,7 @@ static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDec
     printf("\n  >> %s\n", m->name);
     if (!d->values)
     {
-        printf("  ERRO: o metodo nao pode ser aplicado\n");
+        printf("  ERRO: o metodo nao pode ser aplicado (exige matriz simetrica)\n");
         return;
     }
 
@@ -1602,8 +1629,6 @@ static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDec
     printf("  tempo                : %.3f ms\n", ms);
     char buf[48];
     printf("  max ||Av - lambda v||: %s\n", decimal(row->residual, buf, sizeof buf));
-    printf("  max |V^T V - I|      : %s\n",
-           decimal(orthogonality_error(d->vectors), buf, sizeof buf));
     char label[32];
     snprintf(label, sizeof label, "max |lambda - %s|", ref);
     printf("  %-21s: %s\n", label, decimal(row->error, buf, sizeof buf));
@@ -1711,10 +1736,42 @@ static Matrix *generate_case(size_t n, Generation gen, double *exact, Matrix **q
     return a;
 }
 
-// Roda os cinco métodos em a e compara com os autopares de referência (exact, colunas
-// de q). Preenche as linhas de summary.
-static void run_methods(const Matrix *a, const double *exact, const Matrix *q,
-                        const char *ref, CaseSummary *summary)
+// Matriz NÃO simétrica dos métodos completos, com os mesmos autovalores da simétrica:
+// G = X·Λ·X⁻¹, com X aleatória (colunas unitárias, sinal fixo). Os autopares de G são
+// exatos: (values[k], coluna k de X). Retorna NULL em caso de erro.
+static Matrix *generate_general(const double *values, size_t n, Matrix **x)
+{
+    *x = matrix_create(n, n);
+    if (!*x)
+        return NULL;
+    matrix_fill_random(*x, -1.0, 1.0);
+    normalize_columns(*x);
+    fix_column_signs(*x);
+
+    Matrix *g = matrix_from_eigen(*x, values);
+    if (!g)
+    {
+        matrix_destroy(*x);
+        *x = NULL;
+        return NULL;
+    }
+
+    printf("\n  Matriz dos metodos completos (NAO simetrica, mesmos autovalores):\n");
+    printf("  X (autovetores sorteados nas colunas, nao ortogonais):\n");
+    print_matrix_indented(*x);
+    printf("  G = X * diag(lambda) * X^-1:\n");
+    print_matrix_indented(g);
+    printf("  simetrica? %s\n", matrix_is_symmetric(g, 1e-12) ? "sim" : "nao");
+    return g;
+}
+
+// Roda os cinco métodos e compara com os autopares de referência. Os métodos completos
+// usam a não simétrica g (autovetores nas colunas de x, sempre exatos); a potência e a
+// potência inversa usam a simétrica a (autovetores nas colunas de q, conforme ref).
+// Os autovalores (exact) são os mesmos nas duas. Preenche as linhas de summary.
+static void run_methods(const Matrix *a, const Matrix *g, const double *exact,
+                        const Matrix *q, const Matrix *x, const char *ref,
+                        CaseSummary *summary)
 {
     const size_t n = a->rows;
 
@@ -1745,18 +1802,18 @@ static void run_methods(const Matrix *a, const double *exact, const Matrix *q,
                fabs(exact[imin]) / second_min);
     }
 
-    // Métodos completos.
+    // Métodos completos, na não simétrica g.
     for (size_t k = 0; k < N_FULL; ++k)
     {
         const clock_t start = clock();
-        EigenDecomposition d = FULL_METHODS[k].run(a, TOL, FULL_METHODS[k].max_iter);
+        EigenDecomposition d = FULL_METHODS[k].run(g, TOL, FULL_METHODS[k].max_iter);
         const double ms = elapsed_ms(start);
 
-        report_full(a, &FULL_METHODS[k], &d, exact, q, ref, ms, &summary->rows[k]);
+        report_full(g, &FULL_METHODS[k], &d, exact, x, "exato", ms, &summary->rows[k]);
         eigen_decomposition_destroy(&d);
     }
 
-    // Potência e potência inversa.
+    // Potência e potência inversa, na simétrica a.
     clock_t start = clock();
     EigenPair pw = eigen_power(a, NULL, TOL, MAX_ITER);
     double pw_ms = elapsed_ms(start);
@@ -1787,18 +1844,24 @@ bool run_case(size_t n, Generation gen, CaseSummary *summary)
     // Autopares de comparação: exatos (FROM_EIGEN) ou do Householder (DIRECT).
     const char *ref = (gen == GEN_FROM_EIGEN) ? "exato" : "ref";
     double *exact = malloc(n * sizeof *exact);
-    Matrix *q = NULL;
+    Matrix *q = NULL, *x = NULL;
+    printf("  Matriz da potencia e da potencia inversa (simetrica):\n");
     Matrix *a = exact ? generate_case(n, gen, exact, &q) : NULL;
-    if (!a)
+    Matrix *g = a ? generate_general(exact, n, &x) : NULL;
+    if (!g)
     {
+        matrix_destroy(a);
+        matrix_destroy(q);
         free(exact);
         return false;
     }
 
-    run_methods(a, exact, q, ref, summary);
+    run_methods(a, g, exact, q, x, ref, summary);
 
     matrix_destroy(a);
     matrix_destroy(q);
+    matrix_destroy(g);
+    matrix_destroy(x);
     free(exact);
     return true;
 }
@@ -1816,8 +1879,8 @@ typedef struct
 static const SpecialCase SPECIAL_CASES[N_SPECIAL] = {
     {"AUTOVALOR ZERO (A SINGULAR)", "zero",
      "  A tem autovalor 0, entao e singular. A potencia inversa com sigma = 0 precisa\n"
-     "  fatorar A - 0*I = A, e a LU encontra um pivo nulo: ERRO. Os outros metodos nao\n"
-     "  dependem de A ser inversivel e encontram lambda = 0 normalmente.",
+     "  fatorar A - 0*I = A, e a LU encontra um pivo nulo: ERRO. A potencia e a Iteracao\n"
+     "  QR nao dependem de a matriz ser inversivel e encontram lambda = 0 normalmente.",
      {-5.0, 0.0, 2.0, 7.0}},
     {"AUTOVALOR REPETIDO", "repetido",
      "  lambda = 2 aparece duas vezes: seus autovetores formam um plano (autoespaco de\n"
@@ -1829,13 +1892,14 @@ static const SpecialCase SPECIAL_CASES[N_SPECIAL] = {
     {"MODULOS IGUAIS COM SINAIS OPOSTOS", "+-",
      "  |-6| = |6| e |-1| = |1|. A potencia, a inversa (sigma = 0) e a Iteracao QR sem\n"
      "  deslocamento separam os autovalores pelo modulo, entao nao separam esses pares e\n"
-     "  param no limite de iteracoes sem convergir. Jacobi (rotacoes) e Householder\n"
-     "  (deslocamento de Wilkinson) nao dependem do modulo e convergem.",
+     "  param no limite de iteracoes sem convergir.",
      {-6.0, -1.0, 1.0, 6.0}},
     {"TODOS OS AUTOVALORES IGUAIS", "iguais",
-     "  A = 4I (a menos de arredondamento): ja e diagonal e todo vetor e autovetor. Os\n"
+     "  A = 4I (a menos de arredondamento): ja e diagonal e todo vetor e autovetor. G =\n"
+     "  X*4I*X^-1 tambem e 4I, logo simetrica: aqui ate Jacobi e Householder rodam. Os\n"
      "  metodos param na hora (0 ou 1 iteracao) com lambda exato e residuo ~1e-15, mas\n"
-     "  devolvem outra base, diferente de Q: erro v grande sem que o resultado esteja errado.",
+     "  devolvem outra base, diferente de Q e X: erro v grande sem que o resultado esteja\n"
+     "  errado.",
      {4.0, 4.0, 4.0, 4.0}},
 };
 
@@ -1862,6 +1926,7 @@ bool run_special_case(size_t index, CaseSummary *summary)
         return false;
     }
 
+    printf("  Matriz da potencia e da potencia inversa (simetrica):\n");
     printf("  Autovalores escolhidos (exatos, crescente):\n");
     print_values("lambda", c->values, n);
     printf("  Q (autovetores sorteados nas colunas):\n");
@@ -1869,10 +1934,21 @@ bool run_special_case(size_t index, CaseSummary *summary)
     printf("  A = Q * diag(lambda) * Q^T:\n");
     print_matrix_indented(a);
 
-    run_methods(a, c->values, q, "exato", summary);
+    Matrix *x = NULL;
+    Matrix *g = generate_general(c->values, n, &x);
+    if (!g)
+    {
+        matrix_destroy(a);
+        matrix_destroy(q);
+        return false;
+    }
+
+    run_methods(a, g, c->values, q, x, "exato", summary);
 
     matrix_destroy(a);
     matrix_destroy(q);
+    matrix_destroy(g);
+    matrix_destroy(x);
     return true;
 }
 
@@ -1942,7 +2018,11 @@ size_t parse_args(int argc, char **argv, size_t *sizes, Generation *gen)
 
 void print_report_header(Generation gen)
 {
-    printf("RELATORIO — AUTOVALORES E AUTOVETORES DE MATRIZES SIMETRICAS ALEATORIAS\n");
+    printf("RELATORIO — AUTOVALORES E AUTOVETORES DE MATRIZES ALEATORIAS\n");
+    printf("Potencia e potencia inversa: matriz SIMETRICA A.\n");
+    printf("Iteracao QR, Jacobi e Householder: matriz NAO simetrica G = X * diag(lambda) * X^-1,\n");
+    printf("com X aleatoria e os mesmos autovalores de A (Jacobi e Householder exigem simetria\n");
+    printf("e dao ERRO). Erros dos metodos completos sempre em relacao aos autopares exatos de G.\n\n");
     if (gen == GEN_FROM_EIGEN)
     {
         printf("A = Q * diag(lambda) * Q^T: Q ortogonal aleatoria (autovetores),\n");
@@ -1955,12 +2035,14 @@ void print_report_header(Generation gen)
     printf("Tolerancia %s; ate %d iteracoes (%d varreduras no Jacobi)\n",
            decimal(TOL, buf, sizeof buf), MAX_ITER, MAX_SWEEPS);
     printf("Criterios: potencia/inversa  ||Av - lambda v|| <= tol * max(1, |lambda|)\n");
-    printf("           QR/Jacobi/Householder+QR  fora da diagonal <= tol * ||A||_F\n");
+    printf("           QR                        abaixo da diagonal <= tol * ||A||_F\n");
+    printf("           Jacobi/Householder+QR     fora da diagonal <= tol * ||A||_F\n");
     if (gen == GEN_FROM_EIGEN)
         printf("Erros medidos em relacao aos autopares exatos (os sorteados)\n");
     else
         printf("Erros medidos em relacao ao Householder (referencia)\n");
     printf("Casos especiais (%dx%d): autovalores escolhidos (zero, repetidos, mesmo modulo),\n",
            SPECIAL_N, SPECIAL_N);
-    printf("A = Q * diag(lambda) * Q^T e erros em relacao aos autopares exatos\n\n");
+    printf("A = Q * diag(lambda) * Q^T, G = X * diag(lambda) * X^-1 e erros em relacao aos\n");
+    printf("autopares exatos\n\n");
 }

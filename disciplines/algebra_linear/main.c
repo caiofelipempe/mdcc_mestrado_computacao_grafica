@@ -1,4 +1,8 @@
-// main.c — relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias.
+// main.c — relatório dos métodos de autovalores/autovetores em matrizes aleatórias.
+//
+// A potência e a potência inversa rodam numa matriz simétrica A. A Iteração QR, o Jacobi
+// e o Householder+QR rodam numa matriz NÃO simétrica G = X·Λ·X⁻¹ com os mesmos
+// autovalores (Jacobi e Householder exigem simetria e dão ERRO).
 //
 // Uso:
 //   algebra_linear                 → tamanhos padrão (3, 5 e 10)
@@ -6,8 +10,9 @@
 //   algebra_linear --direta [n...] → elementos sorteados diretamente (sem autopares
 //                                    conhecidos; a referência é o Householder)
 //
-// Sem --direta, cada matriz é gerada a partir de autovetores e autovalores sorteados
-// (A = Q·Λ·Qᵀ) e os erros são medidos em relação a esses valores exatos.
+// Sem --direta, A é gerada a partir de autovetores e autovalores sorteados (A = Q·Λ·Qᵀ) e
+// os erros são medidos em relação a esses valores exatos. G é sempre gerada a partir dos
+// autovalores de A, então os erros dos métodos completos são sempre exatos.
 //
 // Depois dos casos aleatórios, o relatório sempre inclui os casos especiais 4×4, com
 // autovalores escolhidos para provocar exceções: zero, repetidos, módulos iguais.

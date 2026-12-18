@@ -190,7 +190,8 @@ Matrix *matrix_inverse_general(const Matrix *m);
 //
 // Critérios de parada:
 //   * potência / potência inversa: ‖A·v − λ·v‖ ≤ tol·max(1, |λ|);
-//   * QR, Jacobi e Householder+QR: elementos fora da diagonal ≤ tol·‖A‖_F.
+//   * QR: elementos abaixo da diagonal ≤ tol·‖A‖_F;
+//   * Jacobi e Householder+QR: elementos fora da diagonal ≤ tol·‖A‖_F.
 // ---------------------------------------------------------------------------
 
 // Um autopar (λ, v), com v unitário e com a componente de maior módulo positiva.
@@ -204,7 +205,7 @@ typedef struct
     double residual; // ‖A·v − λ·v‖₂
 } EigenPair;
 
-// Todos os autopares de uma matriz simétrica, em ordem crescente de autovalor.
+// Todos os autopares de uma matriz, em ordem crescente de autovalor.
 // A coluna j de vectors é o autovetor (unitário) de values[j].
 typedef struct
 {
@@ -231,7 +232,9 @@ EigenPair eigen_power(const Matrix *a, const double *v0, double tol, int max_ite
 EigenPair eigen_inverse_power(const Matrix *a, double shift, const double *v0, double tol,
                               int max_iter);
 
-// Iteração QR sem deslocamento: Aₖ = Qₖ·Rₖ, Aₖ₊₁ = Rₖ·Qₖ, V ← V·Qₖ. Só para simétricas.
+// Iteração QR sem deslocamento: Aₖ = Qₖ·Rₖ, Aₖ₊₁ = Rₖ·Qₖ, V ← V·Qₖ. Aceita matrizes não
+// simétricas com autovalores reais: Aₖ tende a uma triangular superior T e os autovetores
+// saem de T por substituição regressiva (numa simétrica, T é diagonal e V já os contém).
 // Lenta quando há autovalores de módulo próximo; não converge se |λᵢ| = |λⱼ| com λᵢ ≠ λⱼ.
 EigenDecomposition eigen_qr_iteration(const Matrix *a, double tol, int max_iter);
 
@@ -244,7 +247,9 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps);
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter);
 
 // ---------------------------------------------------------------------------
-// Relatório dos métodos de autovalores/autovetores em matrizes simétricas aleatórias
+// Relatório dos métodos de autovalores/autovetores em matrizes aleatórias: a potência e a
+// potência inversa usam uma simétrica A; os métodos completos, uma não simétrica
+// G = X·Λ·X⁻¹ com os mesmos autovalores (Jacobi e Householder exigem simetria: ERRO)
 // ---------------------------------------------------------------------------
 
 #define SEED 42u          // semente do rand(): o relatório é reproduzível
@@ -295,13 +300,13 @@ size_t parse_args(int argc, char **argv, size_t *sizes, Generation *gen);
 // Imprime o cabeçalho do relatório (parâmetros e critérios).
 void print_report_header(Generation gen);
 
-// Gera uma matriz simétrica n×n conforme gen, roda todos os métodos, compara com os
-// autopares de referência e imprime o relatório. Preenche summary; retorna false se a
+// Gera a simétrica A (n×n, conforme gen) e a não simétrica G com os mesmos autovalores,
+// roda todos os métodos, compara com os autopares de referência e imprime o relatório. Preenche summary; retorna false se a
 // matriz (ou a referência) não puder ser gerada.
 bool run_case(size_t n, Generation gen, CaseSummary *summary);
 
 // Casos especiais: autovalores escolhidos (zero, repetidos, módulos iguais...) que levam
-// os métodos a situações de exceção. A = Q·Λ·Qᵀ com Q ortogonal aleatória.
+// os métodos a situações de exceção. A = Q·Λ·Qᵀ com Q ortogonal aleatória e G = X·Λ·X⁻¹.
 #define N_SPECIAL 4 // quantidade de casos especiais
 #define SPECIAL_N 4 // tamanho das matrizes dos casos especiais
 
