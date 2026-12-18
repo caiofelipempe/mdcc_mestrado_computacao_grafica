@@ -9,17 +9,13 @@ add_library(curvature STATIC ${CURVATURE_SOURCES})
 target_include_directories(curvature PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/curvature)
 target_link_libraries(curvature PUBLIC geometry)
 
-# Benchmark: gera os CSVs dos experimentos
-add_executable(dissertacao_benchmark apps/benchmark.cpp)
-target_link_libraries(dissertacao_benchmark PRIVATE curvature)
-
-# Visualizador interativo (Vulkan + ImGui)
-add_executable(dissertacao_viewer apps/viewer.cpp)
-target_link_libraries(dissertacao_viewer PRIVATE curvature renderer imgui::imgui)
-
-# Visualizador da degradação controlada das malhas sobre os patches de Sombra
-add_executable(dissertacao_degradacao apps/degradation_viewer.cpp)
-target_link_libraries(dissertacao_degradacao PRIVATE curvature renderer imgui::imgui)
+# Programa único: janela com os apps (curvatura, degradação, benchmark) no menu
+# "Apps", ou benchmark sem janela com --benchmark. Ver apps/main.cpp.
+file(GLOB APP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/apps/*.cpp"
+)
+add_executable(dissertacao ${APP_SOURCES})
+target_link_libraries(dissertacao PRIVATE curvature renderer imgui::imgui)
 
 # Testes de validação
 add_executable(dissertacao_tests tests/test_curvature.cpp)

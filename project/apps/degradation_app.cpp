@@ -1,10 +1,8 @@
-// Visualizador das malhas degradadas (etapa 2) sobre os patches paramétricos
-// de Sombra (2016): mostra cada fator de degradação e os indicadores de
+// App "Degradacao": malhas degradadas (etapa 2) sobre os patches paramétricos
+// de Sombra (2016). Mostra cada fator de degradação e os indicadores de
 // qualidade (etapa 4) como mapa de cores. Ainda não estima curvatura.
-//
-// Câmera (trackball): botão direito arrasta para girar, roda do mouse para aproximar.
 
-#include "renderer_glfw_vulkan.hpp"
+#include "app.hpp"
 
 #include "degradations.hpp"
 #include "mesh_utils.hpp"
@@ -44,27 +42,6 @@ namespace
         "|valencia - 6| (vertice)",
         "K exata (Dill)",             "H exata (Dill)",            "Cor unica"};
 
-    // Qualidade: 0 = ruim (escuro) -> 1 = ideal (claro)
-    Color qualityColor(double t)
-    {
-        const float x = static_cast<float>(std::clamp(t, 0.0, 1.0));
-        return {0.15f + 0.85f * x, 0.10f + 0.80f * x, 0.40f - 0.25f * x, 1.0f};
-    }
-
-    // Valores com sinal: azul (negativo) -> branco (zero) -> vermelho (positivo)
-    Color divergingColor(double value, double range)
-    {
-        const float t = static_cast<float>(std::clamp(value / range, -1.0, 1.0));
-        if (t < 0.0f)
-            return {1.0f + t, 1.0f + 0.6f * t, 1.0f, 1.0f};
-        return {1.0f, 1.0f - 0.6f * t, 1.0f - t, 1.0f};
-    }
-
-    Vec3f toFloat(const Vec3d &p)
-    {
-        return Vec3f{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
-    }
-
     struct Summary
     {
         double mean = 0.0, worst = 0.0;
@@ -72,50 +49,17 @@ namespace
 
 } // namespace
 
-class DegradationViewer : public RendererGlfwVulkan
+class DegradationApp : public App
 {
-protected:
-    void onInit(int, int, const std::string &) override
-    {
-        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+public:
+    DegradationApp() { rebuild(); }
 
-        // Vista oblíqua de cima, olhando para o centro do modelo
-        camera().setTarget(Vec3f{0.5f, 0.5f, 0.1f});
-        camera().setDistance(2.2f);
-        camera().orbit(0.0f, -60.0f);
+    const char *name() const override { return "Degradacao"; }
 
-        m_initialRotation = camera().rotation();
-        m_initialTarget = camera().target();
-        m_initialDistance = camera().distance();
-        rebuild();
-    }
+    // Vista oblíqua de cima, olhando para o centro do modelo
+    CameraPose initialCamera() const override { return {Vec3f{0.5f, 0.5f, 0.1f}, 2.2f, -60.0f}; }
 
-    void onUpdate(float) override
-    {
-        const InputState &in = input();
-        const bool overUI = ImGui::GetIO().WantCaptureMouse;
-
-        const float x0 = static_cast<float>(m_lastMouseX), y0 = static_cast<float>(m_lastMouseY);
-        const float x1 = static_cast<float>(in.m_mouseX), y1 = static_cast<float>(in.m_mouseY);
-        m_lastMouseX = in.m_mouseX;
-        m_lastMouseY = in.m_mouseY;
-
-        m_rotating = in.rightMouse() && !overUI;
-        if (overUI)
-            return;
-
-        if (m_rotating)
-        {
-            float cx, cy, radius;
-            arcballCircle(cx, cy, radius);
-            camera().arcball(x0, y0, x1, y1, cx, cy, radius);
-        }
-
-        if (in.scrollOffset() != 0.0)
-            camera().zoom(static_cast<float>(in.scrollOffset()) * 0.3f);
-    }
-
-    void onRender(DrawerVulkan &drawer) override
+    void render(DrawerVulkan &drawer) override
     {
         drawer.rastColoredFaces(m_trianglePoints.data(), m_triangleColors.data(), m_trianglePoints.size() / 3);
 
@@ -125,16 +69,9 @@ protected:
             drawer.rastLines(m_patchPoints.data(), m_patchPoints.size() / 2, Color{1.0f, 0.45f, 0.0f, 1.0f}, 2.0f);
     }
 
-    void onUI() override
+    void ui() override
     {
-        if (m_rotating)
-        {
-            float cx, cy, radius;
-            arcballCircle(cx, cy, radius);
-            ImGui::GetBackgroundDrawList()->AddCircle({cx, cy}, radius, IM_COL32(255, 255, 255, 60), 96, 1.5f);
-        }
-
-        ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos({10, 30}, ImGuiCond_Appearing); // abaixo do menu, ao abrir o app
         ImGui::SetNextWindowSize({400, 0}, ImGuiCond_FirstUseEver);
         ImGui::Begin("Degradacao controlada");
 
@@ -211,29 +148,10 @@ protected:
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("Camera");
-        if (ImGui::Button("Resetar camera"))
-            resetCamera();
-        ImGui::TextDisabled("Botao direito: girar (fora do circulo: rolar)   Roda: zoom");
         ImGui::End();
     }
 
 private:
-    static void arcballCircle(float &cx, float &cy, float &radius)
-    {
-        const ImVec2 size = ImGui::GetIO().DisplaySize;
-        cx = 0.5f * size.x;
-        cy = 0.5f * size.y;
-        radius = 0.45f * std::min(size.x, size.y);
-    }
-
-    void resetCamera()
-    {
-        camera().setRotation(m_initialRotation);
-        camera().setTarget(m_initialTarget);
-        camera().setDistance(m_initialDistance);
-    }
-
     PatchModel currentModel() const
     {
         switch (m_model)
@@ -328,11 +246,11 @@ private:
                 if (display == Display::Plain)
                     m_triangleColors.push_back({0.75f, 0.75f, 0.8f, 1.0f});
                 else if (perFace)
-                    m_triangleColors.push_back(qualityColor(faceValue[f]));
+                    m_triangleColors.push_back(sequentialColor(faceValue[f]));
                 else if (signedValue)
                     m_triangleColors.push_back(divergingColor(vertexValue[v], range));
                 else
-                    m_triangleColors.push_back(qualityColor(vertexValue[v]));
+                    m_triangleColors.push_back(sequentialColor(vertexValue[v]));
             }
 
         m_edgePoints.clear();
@@ -415,18 +333,9 @@ private:
     std::vector<Color> m_triangleColors;
     std::vector<Vec3f> m_edgePoints;
     std::vector<Vec3f> m_patchPoints;
-
-    double m_lastMouseX = 0.0;
-    double m_lastMouseY = 0.0;
-    bool m_rotating = false;
-
-    geometry::Rot3f m_initialRotation;
-    Vec3f m_initialTarget;
-    float m_initialDistance = 2.2f;
 };
 
-int main()
+std::unique_ptr<App> makeDegradationApp()
 {
-    DegradationViewer viewer;
-    viewer.run(1280, 800, "Dissertacao - Degradacao controlada");
+    return std::make_unique<DegradationApp>();
 }

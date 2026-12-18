@@ -1,11 +1,7 @@
-// Visualizador interativo: mostra a curvatura estimada, a exata, o erro e a
-// qualidade da malha como mapa de cores, para inspecionar onde os estimadores falham.
-//
-// Câmera (trackball): botão direito arrasta para girar, roda do mouse para aproximar.
-//   - dentro do círculo: arraste reto gira em torno do eixo perpendicular ao movimento;
-//   - fora do círculo: movimento circular gira em torno da frente da câmera.
+// App "Curvatura": mostra a curvatura estimada, a exata, o erro e a qualidade
+// da malha como mapa de cores, para inspecionar onde os estimadores falham.
 
-#include "renderer_glfw_vulkan.hpp"
+#include "app.hpp"
 
 #include "estimators.hpp"
 #include "mesh_utils.hpp"
@@ -40,22 +36,6 @@ namespace
         "H estimado (Laplaciano cotangente)", "H exato", "Erro de H",
         "Angulo minimo (graus)"};
 
-    // Valores com sinal: azul (negativo) -> branco (zero) -> vermelho (positivo)
-    Color divergingColor(double value, double range)
-    {
-        const float t = static_cast<float>(std::clamp(value / range, -1.0, 1.0));
-        if (t < 0.0f)
-            return {1.0f + t, 1.0f + 0.6f * t, 1.0f, 1.0f};
-        return {1.0f, 1.0f - 0.6f * t, 1.0f - t, 1.0f};
-    }
-
-    // Valores não negativos: azul escuro (0) -> amarelo (máximo)
-    Color sequentialColor(double value, double range)
-    {
-        const float t = static_cast<float>(std::clamp(value / range, 0.0, 1.0));
-        return {0.15f + 0.85f * t, 0.15f + 0.75f * t, 0.45f - 0.35f * t, 1.0f};
-    }
-
     // Percentil 98 do valor absoluto: escala robusta a poucos vértices extremos
     double robustRange(const std::vector<double> &values, const std::vector<bool> &boundary)
     {
@@ -74,48 +54,14 @@ namespace
 
 } // namespace
 
-class Viewer : public RendererGlfwVulkan
+class CurvatureApp : public App
 {
-protected:
-    void onInit(int, int, const std::string &) override
-    {
-        ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-        camera().setDistance(4.0f);
+public:
+    CurvatureApp() { rebuild(); }
 
-        // Guarda a pose inicial para o botão "Resetar camera"
-        m_initialRotation = camera().rotation();
-        m_initialTarget = camera().target();
-        m_initialDistance = camera().distance();
-        rebuild();
-    }
+    const char *name() const override { return "Curvatura"; }
 
-    void onUpdate(float) override
-    {
-        // Câmera só responde quando o mouse não está sobre a interface
-        const InputState &in = input();
-        const bool overUI = ImGui::GetIO().WantCaptureMouse;
-
-        const float x0 = static_cast<float>(m_lastMouseX), y0 = static_cast<float>(m_lastMouseY);
-        const float x1 = static_cast<float>(in.m_mouseX), y1 = static_cast<float>(in.m_mouseY);
-        m_lastMouseX = in.m_mouseX;
-        m_lastMouseY = in.m_mouseY;
-
-        m_rotating = in.rightMouse() && !overUI;
-        if (overUI)
-            return;
-
-        if (m_rotating)
-        {
-            float cx, cy, radius;
-            arcballCircle(cx, cy, radius);
-            camera().arcball(x0, y0, x1, y1, cx, cy, radius);
-        }
-
-        if (in.scrollOffset() != 0.0)
-            camera().zoom(static_cast<float>(in.scrollOffset()) * 0.3f);
-    }
-
-    void onRender(DrawerVulkan &drawer) override
+    void render(DrawerVulkan &drawer) override
     {
         drawer.rastColoredFaces(m_trianglePoints.data(), m_triangleColors.data(), m_trianglePoints.size() / 3);
 
@@ -123,17 +69,9 @@ protected:
             drawer.rastLines(m_edgePoints.data(), m_edgePoints.size() / 2, Color{0.1f, 0.1f, 0.1f, 1.0f}, 1.0f);
     }
 
-    void onUI() override
+    void ui() override
     {
-        // Mostra o círculo do trackball enquanto gira
-        if (m_rotating)
-        {
-            float cx, cy, radius;
-            arcballCircle(cx, cy, radius);
-            ImGui::GetBackgroundDrawList()->AddCircle({cx, cy}, radius, IM_COL32(255, 255, 255, 60), 96, 1.5f);
-        }
-
-        ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos({10, 30}, ImGuiCond_Appearing); // abaixo do menu, ao abrir o app
         ImGui::SetNextWindowSize({380, 0}, ImGuiCond_FirstUseEver);
         ImGui::Begin("Curvatura");
 
@@ -193,33 +131,10 @@ protected:
             ImGui::EndTable();
         }
 
-        ImGui::SeparatorText("Camera");
-        if (ImGui::Button("Resetar camera"))
-            resetCamera();
-        ImGui::TextDisabled("Botao direito: girar (fora do circulo: rolar)");
-        ImGui::TextDisabled("Roda: zoom");
         ImGui::End();
     }
 
 private:
-    // Círculo do trackball: centro da janela, raio de 45% do menor lado
-    static void arcballCircle(float &cx, float &cy, float &radius)
-    {
-        const ImVec2 size = ImGui::GetIO().DisplaySize; // mesmas coordenadas do mouse
-        cx = 0.5f * size.x;
-        cy = 0.5f * size.y;
-        radius = 0.45f * std::min(size.x, size.y);
-    }
-
-    // Volta à pose inicial (rotação, alvo e distância). Não recria a Camera
-    // inteira para não perder a proporção da janela.
-    void resetCamera()
-    {
-        camera().setRotation(m_initialRotation);
-        camera().setTarget(m_initialTarget);
-        camera().setDistance(m_initialDistance);
-    }
-
     // Refaz malha, estimativas e cores a partir dos parâmetros da interface
     void rebuild()
     {
@@ -266,13 +181,10 @@ private:
         {
             if (boundary[i] || !std::isfinite(value[i]))
                 return {0.5f, 0.5f, 0.5f, 1.0f}; // indefinido: cinza
-            return signedValue ? divergingColor(value[i], m_range) : sequentialColor(value[i], m_range);
+            return signedValue ? divergingColor(value[i], m_range) : sequentialColor(value[i] / m_range);
         };
 
         // Triângulos e arestas no formato do drawer (float)
-        auto toFloat = [](const Vec3d &p)
-        { return Vec3f{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])}; };
-
         m_trianglePoints.clear();
         m_triangleColors.clear();
         for (const auto &f : m_mesh.faces())
@@ -309,18 +221,9 @@ private:
     std::vector<Vec3f> m_trianglePoints;
     std::vector<Color> m_triangleColors;
     std::vector<Vec3f> m_edgePoints;
-
-    double m_lastMouseX = 0.0;
-    double m_lastMouseY = 0.0;
-    bool m_rotating = false;
-
-    geometry::Rot3f m_initialRotation;
-    Vec3f m_initialTarget;
-    float m_initialDistance = 4.0f;
 };
 
-int main()
+std::unique_ptr<App> makeCurvatureApp()
 {
-    Viewer viewer;
-    viewer.run(1280, 800, "Dissertacao - Curvatura Discreta");
+    return std::make_unique<CurvatureApp>();
 }

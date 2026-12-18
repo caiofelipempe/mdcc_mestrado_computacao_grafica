@@ -2,11 +2,11 @@
     "version": "0.2.0",
     "configurations": [
         {
-            // Roda o visualizador; compila antes só se ainda não houver executável
+            // Abre a janela com os apps; compila antes só se ainda não houver executável
             "name": "Dissertação: Run",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/project/dissertacao_viewer",
+            "program": "${workspaceFolder}/build/project/dissertacao",
             "args": [],
             "cwd": "${workspaceFolder}",
             "stopAtEntry": false,
@@ -21,35 +21,16 @@
             ]
         },
         {
-            // Sempre compila (incremental) e depois roda o visualizador
+            // Sempre compila (incremental) e depois abre a janela com os apps
             "name": "Dissertação: Build and Run",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/project/dissertacao_viewer",
+            "program": "${workspaceFolder}/build/project/dissertacao",
             "args": [],
             "cwd": "${workspaceFolder}",
             "stopAtEntry": false,
             "MIMode": "gdb",
             "preLaunchTask": "Dissertação: build",
-            "setupCommands": [
-                {
-                    "description": "Pretty printing do gdb",
-                    "text": "-enable-pretty-printing",
-                    "ignoreFailures": true
-                }
-            ]
-        },
-        {
-            // Visualizador da degradação controlada (patches de Sombra)
-            "name": "Dissertação: Run degradação",
-            "type": "cppdbg",
-            "request": "launch",
-            "program": "${workspaceFolder}/build/project/dissertacao_degradacao",
-            "args": [],
-            "cwd": "${workspaceFolder}",
-            "stopAtEntry": false,
-            "MIMode": "gdb",
-            "preLaunchTask": "Dissertação: build se necessário",
             "setupCommands": [
                 {
                     "description": "Pretty printing do gdb",

@@ -13,7 +13,7 @@
             // Configura (garantindo BUILD_PROJECT=ON) e compila os programas da dissertação
             "label": "Dissertação: build",
             "type": "shell",
-            "command": "cmake -S . -B build -DBUILD_PROJECT=ON -DCMAKE_PREFIX_PATH=${workspaceFolder}/vcpkg_installed/x64-linux && cmake --build build --target dissertacao_viewer dissertacao_degradacao dissertacao_benchmark dissertacao_tests dissertacao_tests_malhas -j$(nproc)",
+            "command": "cmake -S . -B build -DBUILD_PROJECT=ON -DCMAKE_PREFIX_PATH=${workspaceFolder}/vcpkg_installed/x64-linux && cmake --build build --target dissertacao dissertacao_tests dissertacao_tests_malhas -j$(nproc)",
             "options": { "cwd": "${workspaceFolder}" },
             "group": "build",
             "problemMatcher": ["$gcc"]
@@ -22,7 +22,7 @@
             // Só compila se o executável ainda não existir
             "label": "Dissertação: build se necessário",
             "type": "shell",
-            "command": "test -x build/project/dissertacao_viewer && test -x build/project/dissertacao_degradacao && echo 'Já compilado, pulando o build.' || (cmake -S . -B build -DBUILD_PROJECT=ON -DCMAKE_PREFIX_PATH=${workspaceFolder}/vcpkg_installed/x64-linux && cmake --build build --target dissertacao_viewer dissertacao_degradacao dissertacao_benchmark dissertacao_tests dissertacao_tests_malhas -j$(nproc))",
+            "command": "test -x build/project/dissertacao && echo 'Já compilado, pulando o build.' || (cmake -S . -B build -DBUILD_PROJECT=ON -DCMAKE_PREFIX_PATH=${workspaceFolder}/vcpkg_installed/x64-linux && cmake --build build --target dissertacao dissertacao_tests dissertacao_tests_malhas -j$(nproc))",
             "options": { "cwd": "${workspaceFolder}" },
             "group": "build",
             "problemMatcher": ["$gcc"]
