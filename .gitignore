@@ -63,3 +63,8 @@ __pycache__/
 *.toc
 *.synctex.gz
 /project/thesis/*.pdf
+
+# Material de estudo: só na máquina local (direitos autorais, tamanho)
+/project/docs/estudos/**
+!/project/docs/estudos/**/
+!/project/docs/estudos/**/*.md

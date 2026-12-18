@@ -20,7 +20,9 @@ project/
 │   └── viewer        visualizador interativo (mapa de cores de curvatura, erro, qualidade)
 ├── tests/            validação dos estimadores (Gauss-Bonnet, convergência, sinais)
 ├── analysis/         scripts Python que geram os gráficos a partir dos CSVs
-├── docs/             roadmap, proposta, referencias.bib, notas de leitura
+├── docs/             roadmap, proposta, referencias.bib
+│   ├── notas/        suas anotações e fichamentos (versionados)
+│   └── estudos/      PDFs de artigos, livros e slides (só locais, fora do git)
 ├── thesis/           texto da dissertação (LaTeX), um arquivo por capítulo
 └── results/          saída do benchmark (não versionada: é sempre regenerável)
 ```
