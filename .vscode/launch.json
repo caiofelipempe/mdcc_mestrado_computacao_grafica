@@ -2,6 +2,53 @@
     "version": "0.2.0",
     "configurations": [
         {
+            // Roda o visualizador; compila antes só se ainda não houver executável
+            "name": "Dissertação: Run",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/project/dissertacao_viewer",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "MIMode": "gdb",
+            "preLaunchTask": "Dissertação: build se necessário",
+            "setupCommands": [
+                {
+                    "description": "Pretty printing do gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            // Sempre compila (incremental) e depois roda o visualizador
+            "name": "Dissertação: Build and Run",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/project/dissertacao_viewer",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "MIMode": "gdb",
+            "preLaunchTask": "Dissertação: build",
+            "setupCommands": [
+                {
+                    "description": "Pretty printing do gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
+            // Só compila: a task faz o build e o terminal mostra o resultado
+            "name": "Dissertação: Build",
+            "type": "node-terminal",
+            "request": "launch",
+            "command": "echo 'Build da dissertação concluído.'",
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "Dissertação: build"
+        },
+        {
             "name": "Debug (alvo do CMake)",
             "type": "cppdbg",
             "request": "launch",
