@@ -588,7 +588,7 @@ bool matrix_qr(const Matrix *a, Matrix **q_out, Matrix **r_out)
     return true;
 }
 
-bool matrix_tridiagonalize(const Matrix *a, Matrix **q_out, Matrix **t_out)
+bool matrix_hessenberg(const Matrix *a, Matrix **q_out, Matrix **t_out)
 {
     if (!matrix_is_square(a))
         return false;
@@ -609,7 +609,7 @@ bool matrix_tridiagonalize(const Matrix *a, Matrix **q_out, Matrix **t_out)
     }
 
     // Para cada coluna k, zera t(k+2.., k) com Hₖ atuando nas linhas/colunas k+1..n−1.
-    // A semelhança t ← Hₖ·t·Hₖ preserva os autovalores e a simetria.
+    // A semelhança t ← Hₖ·t·Hₖ preserva os autovalores (e a simetria, se houver).
     for (size_t k = 0; k + 2 < n; ++k)
     {
         const size_t first = k + 1, len = n - first;
@@ -624,19 +624,28 @@ bool matrix_tridiagonalize(const Matrix *a, Matrix **q_out, Matrix **t_out)
         householder_apply_cols(q, v, first, len);
     }
 
-    // Limpa o arredondamento fora da faixa tridiagonal e restaura a simetria exata.
-    for (size_t i = 0; i < n; ++i)
-        for (size_t j = 0; j < i; ++j)
-        {
-            if (i - j > 1)
-                matrix_set(t, i, j, 0.0);
-            matrix_set(t, j, i, matrix_get(t, i, j));
-        }
+    // Abaixo da subdiagonal sobra só erro de arredondamento.
+    for (size_t i = 2; i < n; ++i)
+        for (size_t j = 0; j + 1 < i; ++j)
+            matrix_set(t, i, j, 0.0);
 
     free(x);
     free(v);
     *q_out = q;
     *t_out = t;
+    return true;
+}
+
+bool matrix_tridiagonalize(const Matrix *a, Matrix **q_out, Matrix **t_out)
+{
+    if (!matrix_hessenberg(a, q_out, t_out))
+        return false;
+
+    // Numa simétrica a Hessenberg é tridiagonal: restaura a simetria exata.
+    Matrix *t = *t_out;
+    for (size_t i = 1; i < t->rows; ++i)
+        for (size_t j = 0; j < i; ++j)
+            matrix_set(t, j, i, matrix_get(t, i, j));
     return true;
 }
 
@@ -1098,17 +1107,6 @@ EigenPair eigen_inverse_power(const Matrix *a, double shift, const double *v0, d
 
 // --- métodos para todos os autopares ---
 
-// Raiz da soma dos quadrados fora da diagonal.
-static double off_diagonal_norm(const Matrix *m)
-{
-    double s = 0.0;
-    for (size_t i = 0; i < m->rows; ++i)
-        for (size_t j = 0; j < m->cols; ++j)
-            if (i != j)
-                s += matrix_get(m, i, j) * matrix_get(m, i, j);
-    return sqrt(s);
-}
-
 // Monta o resultado a partir da matriz diagonalizada d e dos vetores v (assume a posse
 // de v): autovalores = diagonal de d, ordenados de forma crescente junto com as colunas.
 static EigenDecomposition decomposition_from(const Matrix *d, Matrix *v, int iterations,
@@ -1161,12 +1159,6 @@ static EigenDecomposition decomposition_from(const Matrix *d, Matrix *v, int ite
 
     r.vectors = v;
     return r;
-}
-
-// Tolerância de simetria proporcional à escala da matriz.
-static bool is_symmetric_scaled(const Matrix *a)
-{
-    return matrix_is_symmetric(a, 1e-12 * fmax(1.0, matrix_frobenius_norm(a)));
 }
 
 // Raiz da soma dos quadrados abaixo da diagonal.
@@ -1268,7 +1260,7 @@ fail:
 
 EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps)
 {
-    if (!is_symmetric_scaled(a))
+    if (!matrix_is_square(a))
         return (EigenDecomposition){0};
 
     const size_t n = a->rows;
@@ -1283,21 +1275,34 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps)
     }
 
     int sweep = 0;
-    bool converged = off_diagonal_norm(m) <= target;
+    bool converged = lower_norm(m) <= target;
     while (!converged && sweep < max_sweeps)
     {
         for (size_t p = 0; p < n; ++p)
             for (size_t q = p + 1; q < n; ++q)
             {
-                const double apq = matrix_get(m, p, q);
-                if (apq == 0.0)
+                const double aqp = matrix_get(m, q, p);
+                if (aqp == 0.0)
                     continue;
 
-                // Rotação J(p, q, θ) escolhida para zerar a(p, q) em Jᵀ·A·J. t = tg θ é a
-                // menor raiz de t² + 2·θ·t − 1 = 0 (rotação de no máximo 45°, mais estável).
-                const double theta = (matrix_get(m, q, q) - matrix_get(m, p, p)) / (2.0 * apq);
-                const double t = (theta >= 0.0 ? 1.0 : -1.0) / (fabs(theta) + sqrt(theta * theta + 1.0));
-                const double c = 1.0 / sqrt(t * t + 1.0), s = t * c;
+                // Bloco 2×2 [a b; c d] nas linhas/colunas p, q. A rotação J(p, q) cuja primeira
+                // coluna (c, −s) é um autovetor real do bloco deixa-o triangular superior em
+                // Jᵀ·A·J, zerando a(q, p). Usa-se sempre o MAIOR autovalor λ do bloco: a
+                // diagonal vai ficando em ordem decrescente e todas as rotações levam à mesma
+                // forma triangular. (Com o λ mais próximo de a, a menor rotação, o método
+                // trava em matrizes não simétricas: rotações diferentes puxam para ordens
+                // diferentes.)
+                const double a2 = matrix_get(m, p, p), b2 = matrix_get(m, p, q);
+                const double d2 = matrix_get(m, q, q);
+                const double delta = 0.5 * (a2 - d2);
+                const double disc = delta * delta + b2 * aqp;
+                if (disc < 0.0)
+                    continue; // autovalores complexos no bloco: não há rotação real
+
+                // Autovetor (λ − d, c), com λ = (a + d)/2 + √disc, ou seja λ − d = δ + √disc.
+                const double x = delta + sqrt(disc);
+                const double r = hypot(x, aqp);
+                const double c = x / r, s = -aqp / r;
 
                 for (size_t k = 0; k < n; ++k) // A ← A·J
                 {
@@ -1318,16 +1323,27 @@ EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps)
                     matrix_set(v, k, q, s * vkp + c * vkq);
                 }
 
-                // Os elementos zerados ficam exatamente zero.
-                matrix_set(m, p, q, 0.0);
+                // O elemento zerado fica exatamente zero.
                 matrix_set(m, q, p, 0.0);
             }
 
         ++sweep;
-        converged = off_diagonal_norm(m) <= target;
+        converged = lower_norm(m) <= target;
     }
 
-    EigenDecomposition res = decomposition_from(m, v, sweep, converged);
+    // Como na Iteração QR: m é triangular superior, autovetores = V·(autovetores de m).
+    Matrix *y = triangular_eigenvectors(m);
+    Matrix *w = y ? matrix_multiply(v, y) : NULL;
+    matrix_destroy(y);
+    matrix_destroy(v);
+    if (!w)
+    {
+        matrix_destroy(m);
+        return (EigenDecomposition){0};
+    }
+    normalize_columns(w);
+
+    EigenDecomposition res = decomposition_from(m, w, sweep, converged);
     matrix_destroy(m);
     return res;
 }
@@ -1356,18 +1372,22 @@ static void givens_similarity(Matrix *t, Matrix *v, size_t k, double c, double s
     }
 }
 
-// Um passo QR implícito com deslocamento de Wilkinson no bloco tridiagonal [lo, hi].
-// Equivale a T − μI = QR, T ← RQ + μI, mas sem formar Q: a primeira rotação vem da
-// coluna deslocada e as seguintes "perseguem" o elemento fora da faixa até sair do bloco.
-static void tridiagonal_qr_step(Matrix *t, Matrix *v, size_t lo, size_t hi)
+// Um passo QR implícito com deslocamento de Wilkinson no bloco de Hessenberg [lo, hi].
+// Equivale a H − μI = QR, H ← RQ + μI, mas sem formar Q: a primeira rotação vem da
+// coluna deslocada e as seguintes "perseguem" o elemento abaixo da subdiagonal até sair
+// do bloco.
+static void hessenberg_qr_step(Matrix *t, Matrix *v, size_t lo, size_t hi)
 {
-    // Wilkinson: autovalor do bloco 2×2 do canto mais próximo de t(hi, hi).
+    // Wilkinson: autovalor do bloco 2×2 [a b; c d] do canto mais próximo de d. Se os
+    // autovalores do bloco forem complexos, usa μ = d.
     const double a = matrix_get(t, hi - 1, hi - 1);
-    const double b = matrix_get(t, hi, hi - 1);
+    const double b = matrix_get(t, hi - 1, hi);
+    const double c = matrix_get(t, hi, hi - 1);
     const double d = matrix_get(t, hi, hi);
     const double delta = 0.5 * (a - d);
+    const double disc = delta * delta + b * c;
     const double sign = (delta >= 0.0) ? 1.0 : -1.0;
-    const double mu = d - b * b / (delta + sign * hypot(delta, b));
+    const double mu = (disc < 0.0) ? d : d - b * c / (delta + sign * sqrt(disc));
 
     double x = matrix_get(t, lo, lo) - mu;
     double z = matrix_get(t, lo + 1, lo);
@@ -1375,17 +1395,14 @@ static void tridiagonal_qr_step(Matrix *t, Matrix *v, size_t lo, size_t hi)
     for (size_t k = lo; k < hi; ++k)
     {
         const double r = hypot(x, z);
-        const double c = (r == 0.0) ? 1.0 : x / r;
-        const double s = (r == 0.0) ? 0.0 : z / r;
+        const double cs = (r == 0.0) ? 1.0 : x / r;
+        const double sn = (r == 0.0) ? 0.0 : z / r;
 
-        givens_similarity(t, v, k, c, s);
+        givens_similarity(t, v, k, cs, sn);
 
         // A rotação k zerou o bulge t(k+1, k−1); deixa exatamente zero.
         if (k > lo)
-        {
             matrix_set(t, k + 1, k - 1, 0.0);
-            matrix_set(t, k - 1, k + 1, 0.0);
-        }
 
         // A rotação gera um novo bulge em t(k+2, k), eliminado pela rotação seguinte.
         if (k + 1 < hi)
@@ -1398,17 +1415,18 @@ static void tridiagonal_qr_step(Matrix *t, Matrix *v, size_t lo, size_t hi)
 
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter)
 {
-    if (!is_symmetric_scaled(a))
+    if (!matrix_is_square(a))
         return (EigenDecomposition){0};
 
-    // 1) A = Q·T·Qᵀ com T tridiagonal: cada passo QR passa a custar O(n) na faixa, e não
-    //    uma fatoração QR completa O(n³).
+    // 1) A = Q·H·Qᵀ com H de Hessenberg (tridiagonal, se A for simétrica): cada passo QR
+    //    passa a custar O(n²) (O(n) na tridiagonal), e não uma fatoração QR completa O(n³).
     Matrix *v, *t;
-    if (!matrix_tridiagonalize(a, &v, &t))
+    if (!matrix_hessenberg(a, &v, &t))
         return (EigenDecomposition){0};
 
     // 2) QR implícito com deflação: quando t(i, i−1) fica desprezível em relação aos
-    //    vizinhos da diagonal, o problema se separa em dois blocos independentes.
+    //    vizinhos da diagonal, o problema se separa em dois blocos independentes. No fim
+    //    t é triangular superior.
     const size_t n = a->rows;
     const double floor_tol = tol * fmax(1.0, matrix_frobenius_norm(a));
     int it = 0;
@@ -1421,7 +1439,6 @@ EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_ite
         if (sub <= tol * diag || sub <= floor_tol)
         {
             matrix_set(t, hi, hi - 1, 0.0);
-            matrix_set(t, hi - 1, hi, 0.0);
             --hi;
             continue;
         }
@@ -1435,17 +1452,28 @@ EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_ite
             if (e <= tol * dd || e <= floor_tol)
             {
                 matrix_set(t, lo, lo - 1, 0.0);
-                matrix_set(t, lo - 1, lo, 0.0);
                 break;
             }
             --lo;
         }
 
-        tridiagonal_qr_step(t, v, lo, hi);
+        hessenberg_qr_step(t, v, lo, hi);
         ++it;
     }
 
-    EigenDecomposition res = decomposition_from(t, v, it, hi == 0);
+    // Autovetores = V·(autovetores da triangular t), como na Iteração QR.
+    Matrix *y = triangular_eigenvectors(t);
+    Matrix *w = y ? matrix_multiply(v, y) : NULL;
+    matrix_destroy(y);
+    matrix_destroy(v);
+    if (!w)
+    {
+        matrix_destroy(t);
+        return (EigenDecomposition){0};
+    }
+    normalize_columns(w);
+
+    EigenDecomposition res = decomposition_from(t, w, it, hi == 0);
     matrix_destroy(t);
     return res;
 }
@@ -1601,7 +1629,7 @@ static void report_full(const Matrix *a, const FullMethodInfo *m, const EigenDec
     printf("\n  >> %s\n", m->name);
     if (!d->values)
     {
-        printf("  ERRO: o metodo nao pode ser aplicado (exige matriz simetrica)\n");
+        printf("  ERRO: o metodo nao pode ser aplicado\n");
         return;
     }
 
@@ -1892,12 +1920,12 @@ static const SpecialCase SPECIAL_CASES[N_SPECIAL] = {
     {"MODULOS IGUAIS COM SINAIS OPOSTOS", "+-",
      "  |-6| = |6| e |-1| = |1|. A potencia, a inversa (sigma = 0) e a Iteracao QR sem\n"
      "  deslocamento separam os autovalores pelo modulo, entao nao separam esses pares e\n"
-     "  param no limite de iteracoes sem convergir.",
+     "  param no limite de iteracoes sem convergir. Jacobi (rotacoes) e Householder\n"
+     "  (deslocamento de Wilkinson) nao dependem do modulo e convergem.",
      {-6.0, -1.0, 1.0, 6.0}},
     {"TODOS OS AUTOVALORES IGUAIS", "iguais",
-     "  A = 4I (a menos de arredondamento): ja e diagonal e todo vetor e autovetor. G =\n"
-     "  X*4I*X^-1 tambem e 4I, logo simetrica: aqui ate Jacobi e Householder rodam. Os\n"
-     "  metodos param na hora (0 ou 1 iteracao) com lambda exato e residuo ~1e-15, mas\n"
+     "  A = G = 4I (a menos de arredondamento): ja sao diagonais e todo vetor e autovetor.\n"
+     "  Os metodos param na hora (0 ou 1 iteracao) com lambda exato e residuo ~1e-15, mas\n"
      "  devolvem outra base, diferente de Q e X: erro v grande sem que o resultado esteja\n"
      "  errado.",
      {4.0, 4.0, 4.0, 4.0}},
@@ -2021,8 +2049,8 @@ void print_report_header(Generation gen)
     printf("RELATORIO — AUTOVALORES E AUTOVETORES DE MATRIZES ALEATORIAS\n");
     printf("Potencia e potencia inversa: matriz SIMETRICA A.\n");
     printf("Iteracao QR, Jacobi e Householder: matriz NAO simetrica G = X * diag(lambda) * X^-1,\n");
-    printf("com X aleatoria e os mesmos autovalores de A (Jacobi e Householder exigem simetria\n");
-    printf("e dao ERRO). Erros dos metodos completos sempre em relacao aos autopares exatos de G.\n\n");
+    printf("com X aleatoria e os mesmos autovalores de A. Erros dos metodos completos sempre em\n");
+    printf("relacao aos autopares exatos de G.\n\n");
     if (gen == GEN_FROM_EIGEN)
     {
         printf("A = Q * diag(lambda) * Q^T: Q ortogonal aleatoria (autovetores),\n");
@@ -2035,8 +2063,8 @@ void print_report_header(Generation gen)
     printf("Tolerancia %s; ate %d iteracoes (%d varreduras no Jacobi)\n",
            decimal(TOL, buf, sizeof buf), MAX_ITER, MAX_SWEEPS);
     printf("Criterios: potencia/inversa  ||Av - lambda v|| <= tol * max(1, |lambda|)\n");
-    printf("           QR                        abaixo da diagonal <= tol * ||A||_F\n");
-    printf("           Jacobi/Householder+QR     fora da diagonal <= tol * ||A||_F\n");
+    printf("           QR/Jacobi                 abaixo da diagonal <= tol * ||A||_F\n");
+    printf("           Householder+QR            deflacao de cada subdiagonal desprezivel\n");
     if (gen == GEN_FROM_EIGEN)
         printf("Erros medidos em relacao aos autopares exatos (os sorteados)\n");
     else

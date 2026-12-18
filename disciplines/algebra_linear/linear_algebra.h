@@ -150,8 +150,13 @@ void matrix_print(const Matrix *m, const char *name);
 // superior). Retorna false se faltar memória.
 bool matrix_qr(const Matrix *a, Matrix **q, Matrix **r);
 
-// Tridiagonalização de Householder de uma matriz simétrica: a = q · t · qᵀ, com t
-// tridiagonal simétrica e q ortogonal. Retorna false se a não for quadrada ou faltar memória.
+// Redução de Householder à forma de Hessenberg: a = q · t · qᵀ, com t de Hessenberg
+// superior (zero abaixo da subdiagonal) e q ortogonal. Retorna false se a não for
+// quadrada ou faltar memória.
+bool matrix_hessenberg(const Matrix *a, Matrix **q, Matrix **t);
+
+// Tridiagonalização de uma matriz simétrica: a Hessenberg de uma simétrica é tridiagonal;
+// o triângulo superior é espelhado do inferior para sair exatamente simétrica.
 bool matrix_tridiagonalize(const Matrix *a, Matrix **q, Matrix **t);
 
 // ---------------------------------------------------------------------------
@@ -190,8 +195,8 @@ Matrix *matrix_inverse_general(const Matrix *m);
 //
 // Critérios de parada:
 //   * potência / potência inversa: ‖A·v − λ·v‖ ≤ tol·max(1, |λ|);
-//   * QR: elementos abaixo da diagonal ≤ tol·‖A‖_F;
-//   * Jacobi e Householder+QR: elementos fora da diagonal ≤ tol·‖A‖_F.
+//   * QR e Jacobi: elementos abaixo da diagonal ≤ tol·‖A‖_F;
+//   * Householder+QR: deflação de cada subdiagonal desprezível.
 // ---------------------------------------------------------------------------
 
 // Um autopar (λ, v), com v unitário e com a componente de maior módulo positiva.
@@ -238,18 +243,23 @@ EigenPair eigen_inverse_power(const Matrix *a, double shift, const double *v0, d
 // Lenta quando há autovalores de módulo próximo; não converge se |λᵢ| = |λⱼ| com λᵢ ≠ λⱼ.
 EigenDecomposition eigen_qr_iteration(const Matrix *a, double tol, int max_iter);
 
-// Jacobi cíclico: rotações de Givens que zeram cada a(p, q) fora da diagonal. Só para
-// simétricas. max_sweeps limita as varreduras completas.
+// Jacobi cíclico: rotações de Givens que zeram cada a(q, p) abaixo da diagonal,
+// triangularizando o bloco 2×2 (p, q) com o autovetor do seu maior autovalor. A tende a
+// uma triangular superior T (diagonal, se A for simétrica) e os autovetores saem de T
+// como na Iteração QR. Precisa de autovalores reais; em matrizes não simétricas a
+// convergência não é garantida. max_sweeps limita as varreduras completas.
 EigenDecomposition eigen_jacobi(const Matrix *a, double tol, int max_sweeps);
 
-// Householder + QR: tridiagonaliza com Householder e aplica QR implícito com
-// deslocamento de Wilkinson e deflação na tridiagonal. Só para simétricas.
+// Householder + QR: reduz à forma de Hessenberg com Householder (tridiagonal, se A for
+// simétrica) e aplica QR implícito com deslocamento de Wilkinson e deflação. A tende a
+// uma triangular superior e os autovetores saem dela como na Iteração QR. Precisa de
+// autovalores reais.
 EigenDecomposition eigen_householder_qr(const Matrix *a, double tol, int max_iter);
 
 // ---------------------------------------------------------------------------
 // Relatório dos métodos de autovalores/autovetores em matrizes aleatórias: a potência e a
 // potência inversa usam uma simétrica A; os métodos completos, uma não simétrica
-// G = X·Λ·X⁻¹ com os mesmos autovalores (Jacobi e Householder exigem simetria: ERRO)
+// G = X·Λ·X⁻¹ com os mesmos autovalores
 // ---------------------------------------------------------------------------
 
 #define SEED 42u          // semente do rand(): o relatório é reproduzível

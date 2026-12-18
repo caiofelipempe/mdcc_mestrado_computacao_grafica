@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.16)
 project(
     geometria_computacional
     VERSION 1.0
-    DESCRIPTION "Trabalhos do MDCC em C++ com OpenGL, GLFW e ImGui"
+    DESCRIPTION "Trabalhos do MDCC em C++ com Vulkan, GLFW e ImGui"
     LANGUAGES CXX
 )
 
@@ -20,10 +20,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # -----------------------------
 # Dependências via vcpkg
 # -----------------------------
-find_package(OpenGL REQUIRED)
+find_package(Vulkan REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
-find_package(GLEW REQUIRED)
 find_package(CGAL REQUIRED)
 
 # -----------------------------

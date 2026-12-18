@@ -9,7 +9,6 @@ target_link_libraries(modelagem_geometrica_trabalho2
         result
         modelagem_geometrica_utils
         
-        OpenGL::GL
         glfw
         imgui::imgui
 )

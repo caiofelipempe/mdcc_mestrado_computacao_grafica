@@ -2,7 +2,7 @@
 //
 // A potência e a potência inversa rodam numa matriz simétrica A. A Iteração QR, o Jacobi
 // e o Householder+QR rodam numa matriz NÃO simétrica G = X·Λ·X⁻¹ com os mesmos
-// autovalores (Jacobi e Householder exigem simetria e dão ERRO).
+// autovalores.
 //
 // Uso:
 //   algebra_linear                 → tamanhos padrão (3, 5 e 10)

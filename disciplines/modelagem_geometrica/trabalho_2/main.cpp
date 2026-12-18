@@ -1,4 +1,4 @@
-#include "renderer_glfw_opengl.hpp"
+#include "renderer_glfw_vulkan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,8 +14,6 @@
 #include <vector>
 
 #include <imgui.h>
-#include <imgui_impl_glfw.h>
-#include <imgui_impl_opengl3.h>
 #include <imgui_stdlib.h>
 #include <imgui_internal.h>
 
@@ -319,12 +317,12 @@ namespace
     }
 }
 
-class Trabalho02 : public RendererGlfwOpengl
+class Trabalho02 : public RendererGlfwVulkan
 {
 protected:
     void onInit(int width, int height, const std::string &) override
     {
-        initImGui();
+        applyStyle();
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
         m_width = width;
@@ -336,11 +334,6 @@ protected:
         m_selected = m_root.get();
 
         rebuildMesh();
-    }
-
-    void onShutdown() override
-    {
-        shutdownImGui();
     }
 
     void onWindowResize(int width, int height) override
@@ -359,15 +352,14 @@ protected:
         rebuildMesh();
     }
 
-    void onRender(DrawerOpengl &drawer) override
+    void onRender(DrawerVulkan &drawer) override
     {
         drawScene(drawer);
     }
 
     void onUI() override
     {
-        imguiStartRender();
-        imguiEndRender();
+        renderUI();
     }
 
 private:
@@ -713,7 +705,7 @@ private:
         m_boundsMesh.translate(m_worldBounds.center());
     }
 
-    void drawScene(DrawerOpengl &drawer)
+    void drawScene(DrawerVulkan &drawer)
     {
         const Color transparent = Color::Transparent();
 
@@ -1073,37 +1065,6 @@ private:
             rebuildMesh();
 
         return changed;
-    }
-
-    void initImGui()
-    {
-        IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        applyStyle();
-
-        ImGui_ImplGlfw_InitForOpenGL(window(), true);
-        ImGui_ImplOpenGL3_Init("#version 330");
-    }
-
-    void imguiStartRender()
-    {
-        ImGui_ImplOpenGL3_NewFrame();
-        ImGui_ImplGlfw_NewFrame();
-        ImGui::NewFrame();
-        renderUI();
-    }
-
-    void imguiEndRender()
-    {
-        ImGui::Render();
-        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    }
-
-    void shutdownImGui()
-    {
-        ImGui_ImplOpenGL3_Shutdown();
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
     }
 };
 
