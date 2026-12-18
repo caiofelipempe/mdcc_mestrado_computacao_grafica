@@ -13,11 +13,31 @@ class RendererGlfwVulkan;
 // O Drawer não fala com o Vulkan diretamente: ele só junta, durante o quadro,
 // todos os vértices numa lista e anota "comandos de desenho". No fim do quadro
 // o RendererGlfwVulkan copia os vértices para a GPU e grava os comandos.
+//
+// Cena gravada (para malhas grandes que não mudam a cada quadro):
+//   DrawerVulkan m_scene;              // membro do app
+//   m_scene.clear(); m_scene.rast...   // só quando a malha muda
+//   drawer.draw(m_scene);              // todo quadro, em onRender
+// O renderer guarda os vértices de m_scene na GPU e só os copia de novo
+// quando m_scene muda. Girar a câmera não copia nada.
 class DrawerVulkan
 {
     friend class RendererGlfwVulkan;
 
 public:
+    DrawerVulkan();
+    DrawerVulkan(const DrawerVulkan &) = delete;
+    DrawerVulkan &operator=(const DrawerVulkan &) = delete;
+
+    // Desenha neste quadro tudo o que foi gravado em `scene`. `scene` precisa
+    // continuar existindo até o fim do quadro.
+    void draw(const DrawerVulkan &scene);
+
+    // Apaga o que foi gravado (para gravar de novo)
+    void clear();
+
+    bool empty() const { return m_commands.empty(); }
+
     void rastFaces(const geometry::Vec3f *points,
                    std::size_t count,
                    const Color &color);
@@ -75,4 +95,8 @@ private:
 
     std::vector<Vertex> m_vertices;
     std::vector<DrawCommand> m_commands;
+    std::vector<const DrawerVulkan *> m_scenes; // cenas gravadas pedidas com draw()
+
+    std::uint64_t m_id;          // identifica o drawer no cache de buffers do renderer
+    std::uint64_t m_version = 0; // muda a cada alteração: o renderer recopia quando muda
 };

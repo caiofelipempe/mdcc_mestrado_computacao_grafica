@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -266,12 +267,28 @@ void RendererGlfwVulkan::pickPhysicalDevice()
     std::vector<VkPhysicalDevice> gpus(count);
     vkEnumeratePhysicalDevices(m_instance, &count, gpus.data());
 
+    // Nota de preferência: placa dedicada > integrada > outras > CPU (llvmpipe)
+    auto score = [](VkPhysicalDeviceType type)
+    {
+        switch (type)
+        {
+        case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: return 4;
+        case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: return 3;
+        case VK_PHYSICAL_DEVICE_TYPE_CPU: return 1;
+        default: return 2;
+        }
+    };
+
+    int best = 0;
     for (VkPhysicalDevice gpu : gpus)
     {
         std::uint32_t familyCount = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(gpu, &familyCount, nullptr);
         std::vector<VkQueueFamilyProperties> families(familyCount);
         vkGetPhysicalDeviceQueueFamilyProperties(gpu, &familyCount, families.data());
+
+        VkPhysicalDeviceProperties props;
+        vkGetPhysicalDeviceProperties(gpu, &props);
 
         for (std::uint32_t i = 0; i < familyCount; ++i)
         {
@@ -280,18 +297,13 @@ void RendererGlfwVulkan::pickPhysicalDevice()
 
             if ((families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) && canPresent)
             {
-                VkPhysicalDeviceProperties props;
-                vkGetPhysicalDeviceProperties(gpu, &props);
-                const bool isCpu = props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
-
-                // Fica com a primeira GPU real; uma em CPU só se não houver outra
-                if (m_physicalDevice == VK_NULL_HANDLE || !isCpu)
+                if (score(props.deviceType) > best)
                 {
+                    best = score(props.deviceType);
                     m_physicalDevice = gpu;
                     m_queueFamily = i;
+                    m_deviceName = props.deviceName;
                 }
-                if (!isCpu)
-                    return;
                 break;
             }
         }
@@ -299,6 +311,9 @@ void RendererGlfwVulkan::pickPhysicalDevice()
 
     if (m_physicalDevice == VK_NULL_HANDLE)
         throw std::runtime_error("Vulkan: nenhuma GPU capaz de desenhar na janela");
+
+    std::printf("Vulkan: usando %s\n", m_deviceName.c_str());
+    std::fflush(stdout);
 }
 
 void RendererGlfwVulkan::createDevice()
@@ -653,45 +668,81 @@ void RendererGlfwVulkan::createCommandsAndSync()
 //  Vulkan — por quadro
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Copia os vértices do drawer para a GPU, aumentando o buffer se preciso.
-// Só é chamado depois de esperar a fence, então a GPU não está usando o buffer.
+// Copia os vértices do drawer para a GPU, se mudaram desde a última cópia,
+// aumentando o buffer se preciso. Só é chamado depois de esperar a fence,
+// então a GPU não está usando os buffers.
 void RendererGlfwVulkan::uploadVertices(const DrawerVulkan &drawer)
 {
-    const VkDeviceSize needed = drawer.m_vertices.size() * sizeof(DrawerVulkan::Vertex);
-    if (needed == 0)
-        return;
+    VertexBuffer &vb = m_vertexBuffers[drawer.m_id];
+    vb.used = true;
 
-    if (needed > m_vertexCapacity)
+    const VkDeviceSize needed = drawer.m_vertices.size() * sizeof(DrawerVulkan::Vertex);
+    if (needed == 0 || vb.version == drawer.m_version)
+        return; // nada a copiar
+
+    if (needed > vb.capacity)
     {
-        if (m_vertexBuffer != VK_NULL_HANDLE)
+        if (vb.buffer != VK_NULL_HANDLE)
         {
-            vkDestroyBuffer(m_device, m_vertexBuffer, nullptr);
-            vkFreeMemory(m_device, m_vertexMemory, nullptr);
+            vkDestroyBuffer(m_device, vb.buffer, nullptr);
+            vkFreeMemory(m_device, vb.memory, nullptr);
         }
 
-        m_vertexCapacity = std::max<VkDeviceSize>(needed * 2, 64 * 1024);
+        vb.capacity = std::max<VkDeviceSize>(needed * 2, 64 * 1024);
 
         VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
-        info.size = m_vertexCapacity;
+        info.size = vb.capacity;
         info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
         info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        check(vkCreateBuffer(m_device, &info, nullptr, &m_vertexBuffer), "vkCreateBuffer");
+        check(vkCreateBuffer(m_device, &info, nullptr, &vb.buffer), "vkCreateBuffer");
 
+        // Prefere memória da GPU que a CPU consegue escrever direto; senão, memória da CPU
         VkMemoryRequirements req;
-        vkGetBufferMemoryRequirements(m_device, m_vertexBuffer, &req);
+        vkGetBufferMemoryRequirements(m_device, vb.buffer, &req);
+        const VkMemoryPropertyFlags hostVisible =
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
         VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         alloc.allocationSize = req.size;
-        alloc.memoryTypeIndex = findMemoryType(
-            m_physicalDevice, req.memoryTypeBits,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        check(vkAllocateMemory(m_device, &alloc, nullptr, &m_vertexMemory), "vkAllocateMemory (vertices)");
-        vkBindBufferMemory(m_device, m_vertexBuffer, m_vertexMemory, 0);
+        try
+        {
+            alloc.memoryTypeIndex = findMemoryType(m_physicalDevice, req.memoryTypeBits,
+                                                   hostVisible | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        }
+        catch (const std::runtime_error &)
+        {
+            alloc.memoryTypeIndex = findMemoryType(m_physicalDevice, req.memoryTypeBits, hostVisible);
+        }
+        check(vkAllocateMemory(m_device, &alloc, nullptr, &vb.memory), "vkAllocateMemory (vertices)");
+        vkBindBufferMemory(m_device, vb.buffer, vb.memory, 0);
 
         // Fica mapeado o tempo todo: basta copiar com memcpy
-        vkMapMemory(m_device, m_vertexMemory, 0, VK_WHOLE_SIZE, 0, &m_vertexMapped);
+        vkMapMemory(m_device, vb.memory, 0, VK_WHOLE_SIZE, 0, &vb.mapped);
     }
 
-    std::memcpy(m_vertexMapped, drawer.m_vertices.data(), needed);
+    std::memcpy(vb.mapped, drawer.m_vertices.data(), needed);
+    vb.version = drawer.m_version;
+}
+
+// Libera os buffers dos drawers que não foram desenhados neste quadro
+// (ex.: a cena de um app que não está aberto, ou um drawer destruído)
+void RendererGlfwVulkan::freeUnusedBuffers()
+{
+    for (auto it = m_vertexBuffers.begin(); it != m_vertexBuffers.end();)
+    {
+        VertexBuffer &vb = it->second;
+        if (vb.used)
+        {
+            vb.used = false;
+            ++it;
+            continue;
+        }
+        if (vb.buffer != VK_NULL_HANDLE)
+        {
+            vkDestroyBuffer(m_device, vb.buffer, nullptr);
+            vkFreeMemory(m_device, vb.memory, nullptr);
+        }
+        it = m_vertexBuffers.erase(it);
+    }
 }
 
 void RendererGlfwVulkan::recordCommands(VkCommandBuffer cmd, const DrawerVulkan &drawer, std::uint32_t imageIndex)
@@ -722,12 +773,6 @@ void RendererGlfwVulkan::recordCommands(VkCommandBuffer cmd, const DrawerVulkan 
     viewport.maxDepth = 1.0f;
     VkRect2D scissor{{0, 0}, m_extent};
 
-    if (!drawer.m_commands.empty())
-    {
-        VkDeviceSize offset = 0;
-        vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffer, &offset);
-    }
-
     PushConstants pc{};
     std::memcpy(pc.viewProj, m_viewProj, sizeof(m_viewProj));
     const auto &eye = m_camera.position();
@@ -735,26 +780,39 @@ void RendererGlfwVulkan::recordCommands(VkCommandBuffer cmd, const DrawerVulkan 
     pc.cameraPos[1] = eye[1];
     pc.cameraPos[2] = eye[2];
 
-    for (const auto &c : drawer.m_commands)
+    // O drawer do quadro e as cenas gravadas pedidas com draw(), cada um no seu buffer
+    std::vector<const DrawerVulkan *> sources{&drawer};
+    sources.insert(sources.end(), drawer.m_scenes.begin(), drawer.m_scenes.end());
+
+    for (const DrawerVulkan *source : sources)
     {
-        VkPipeline pipeline = m_trianglePipeline;
-        if (c.primitive == DrawerVulkan::Primitive::Lines)
-            pipeline = m_linePipeline;
-        else if (c.primitive == DrawerVulkan::Primitive::Points)
-            pipeline = m_pointPipeline;
+        if (source->m_commands.empty())
+            continue;
 
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        vkCmdSetViewport(cmd, 0, 1, &viewport);
-        vkCmdSetScissor(cmd, 0, 1, &scissor);
-        vkCmdSetLineWidth(cmd, m_wideLines ? c.size : 1.0f);
+        VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(cmd, 0, 1, &m_vertexBuffers.at(source->m_id).buffer, &offset);
 
-        pc.params[0] = c.primitive == DrawerVulkan::Primitive::Triangles ? 1.0f : 0.0f;
-        pc.params[1] = c.size;
+        for (const auto &c : source->m_commands)
+        {
+            VkPipeline pipeline = m_trianglePipeline;
+            if (c.primitive == DrawerVulkan::Primitive::Lines)
+                pipeline = m_linePipeline;
+            else if (c.primitive == DrawerVulkan::Primitive::Points)
+                pipeline = m_pointPipeline;
 
-        vkCmdPushConstants(cmd, m_pipelineLayout,
-                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                           0, sizeof(pc), &pc);
-        vkCmdDraw(cmd, c.vertexCount, 1, c.firstVertex, 0);
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdSetViewport(cmd, 0, 1, &viewport);
+            vkCmdSetScissor(cmd, 0, 1, &scissor);
+            vkCmdSetLineWidth(cmd, m_wideLines ? c.size : 1.0f);
+
+            pc.params[0] = c.primitive == DrawerVulkan::Primitive::Triangles ? 1.0f : 0.0f;
+            pc.params[1] = c.size;
+
+            vkCmdPushConstants(cmd, m_pipelineLayout,
+                               VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(pc), &pc);
+            vkCmdDraw(cmd, c.vertexCount, 1, c.firstVertex, 0);
+        }
     }
 
     // Interface (ImGui) por cima da cena, no mesmo render pass
@@ -788,6 +846,9 @@ void RendererGlfwVulkan::drawFrame(DrawerVulkan &drawer)
 
     // 3. Copia os vértices e grava os comandos
     uploadVertices(drawer);
+    for (const DrawerVulkan *scene : drawer.m_scenes)
+        uploadVertices(*scene);
+    freeUnusedBuffers();
     vkResetCommandBuffer(m_commandBuffer, 0);
     recordCommands(m_commandBuffer, drawer, imageIndex);
 
@@ -824,11 +885,13 @@ void RendererGlfwVulkan::cleanupVulkan()
     {
         vkDeviceWaitIdle(m_device);
 
-        if (m_vertexBuffer != VK_NULL_HANDLE)
-        {
-            vkDestroyBuffer(m_device, m_vertexBuffer, nullptr);
-            vkFreeMemory(m_device, m_vertexMemory, nullptr);
-        }
+        for (auto &[id, vb] : m_vertexBuffers)
+            if (vb.buffer != VK_NULL_HANDLE)
+            {
+                vkDestroyBuffer(m_device, vb.buffer, nullptr);
+                vkFreeMemory(m_device, vb.memory, nullptr);
+            }
+        m_vertexBuffers.clear();
 
         vkDestroyFence(m_device, m_frameFence, nullptr);
         vkDestroySemaphore(m_device, m_imageAvailable, nullptr);

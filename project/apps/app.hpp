@@ -11,7 +11,10 @@
 
 #include "algebric_vector.hpp"
 
+#include <imgui.h>
+
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 
@@ -70,3 +73,35 @@ inline geometry::Vec3f toFloat(const geometry::Vec3d &p)
 {
     return geometry::Vec3f{static_cast<float>(p[0]), static_cast<float>(p[1]), static_cast<float>(p[2])};
 }
+
+// ── Reconstrução da malha pelos controles da interface ─────────────────────
+//
+// Uso, logo depois de cada controle que muda a malha:
+//     changed |= rebuild.apply(ImGui::SliderInt("Nivel", &level, 0, 6));
+//     ...
+//     if (changed) { rebuild.start(); refazMalha(); rebuild.stop(); }
+// Malha leve: aplica enquanto arrasta. Malha pesada (última reconstrução
+// acima de SlowMs): só aplica quando o controle é solto, para a interface
+// não travar a cada movimento do mouse.
+class RebuildControl
+{
+public:
+    static constexpr double SlowMs = 30.0;
+
+    bool apply(bool edited) const
+    {
+        if (!slow())
+            return edited;
+        return (edited && !ImGui::IsItemActive()) || ImGui::IsItemDeactivatedAfterEdit();
+    }
+
+    bool slow() const { return m_lastMs > SlowMs; }
+    double lastMs() const { return m_lastMs; }
+
+    void start() { m_start = std::chrono::steady_clock::now(); }
+    void stop() { m_lastMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count(); }
+
+private:
+    std::chrono::steady_clock::time_point m_start;
+    double m_lastMs = 0.0;
+};

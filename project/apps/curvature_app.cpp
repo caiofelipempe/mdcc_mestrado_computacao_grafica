@@ -61,12 +61,12 @@ public:
 
     const char *name() const override { return "Curvatura"; }
 
+    // A malha já está gravada em m_faces e m_edges: aqui só pede para desenhar
     void render(DrawerVulkan &drawer) override
     {
-        drawer.rastColoredFaces(m_trianglePoints.data(), m_triangleColors.data(), m_trianglePoints.size() / 3);
-
+        drawer.draw(m_faces);
         if (m_showEdges)
-            drawer.rastLines(m_edgePoints.data(), m_edgePoints.size() / 2, Color{0.1f, 0.1f, 0.1f, 1.0f}, 1.0f);
+            drawer.draw(m_edges);
     }
 
     void ui() override
@@ -81,22 +81,23 @@ public:
         int kind = static_cast<int>(m_surface.kind);
         const char *names[] = {surfaceName(SurfaceKind::Sphere), surfaceName(SurfaceKind::Torus),
                                surfaceName(SurfaceKind::Saddle), surfaceName(SurfaceKind::Ellipsoid)};
-        if (ImGui::Combo("Superficie", &kind, names, 4))
-        {
-            m_surface.kind = static_cast<SurfaceKind>(kind);
-            changed = true;
-        }
-        changed |= ImGui::SliderInt("Nivel", &m_level, 0, 6);
-        changed |= ImGui::SliderFloat("Jitter tangencial", &m_jitter, 0.0f, 0.45f, "%.2f h");
-        changed |= ImGui::SliderFloat("Ruido normal", &m_noise, 0.0f, 0.2f, "%.3f h");
-        changed |= ImGui::InputInt("Semente", &m_seed);
+        const bool kindChanged = ImGui::Combo("Superficie", &kind, names, 4);
+        m_surface.kind = static_cast<SurfaceKind>(kind);
+        changed |= m_rebuild.apply(kindChanged);
+        changed |= m_rebuild.apply(ImGui::SliderInt("Nivel", &m_level, 0, 6));
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Jitter tangencial", &m_jitter, 0.0f, 0.45f, "%.2f h"));
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Ruido normal", &m_noise, 0.0f, 0.2f, "%.3f h"));
+        changed |= m_rebuild.apply(ImGui::InputInt("Semente", &m_seed));
 
         ImGui::SeparatorText("Exibicao");
-        changed |= ImGui::Combo("Valor", &m_display, DisplayNames, IM_ARRAYSIZE(DisplayNames));
-        changed |= ImGui::Checkbox("Escala automatica", &m_autoRange);
+        changed |= m_rebuild.apply(ImGui::Combo("Valor", &m_display, DisplayNames, IM_ARRAYSIZE(DisplayNames)));
+        changed |= m_rebuild.apply(ImGui::Checkbox("Escala automatica", &m_autoRange));
         if (!m_autoRange)
-            changed |= ImGui::DragFloat("Escala", &m_range, 0.01f, 1e-4f, 1e4f, "%.4f", ImGuiSliderFlags_Logarithmic);
+            changed |= m_rebuild.apply(
+                ImGui::DragFloat("Escala", &m_range, 0.01f, 1e-4f, 1e4f, "%.4f", ImGuiSliderFlags_Logarithmic));
         ImGui::Checkbox("Arestas", &m_showEdges);
+        if (m_rebuild.slow())
+            ImGui::TextDisabled("Malha grande (%.0f ms): mudancas aplicadas ao soltar", m_rebuild.lastMs());
 
         if (changed)
             rebuild();
@@ -138,6 +139,8 @@ private:
     // Refaz malha, estimativas e cores a partir dos parâmetros da interface
     void rebuild()
     {
+        m_rebuild.start();
+
         m_mesh = makeMesh(m_surface, m_level);
         jitterTangential(m_mesh, m_surface, m_jitter, static_cast<std::uint32_t>(m_seed));
         addNormalNoise(m_mesh, m_surface, m_noise, static_cast<std::uint32_t>(m_seed) + 1000);
@@ -184,22 +187,29 @@ private:
             return signedValue ? divergingColor(value[i], m_range) : sequentialColor(value[i] / m_range);
         };
 
-        // Triângulos e arestas no formato do drawer (float)
-        m_trianglePoints.clear();
-        m_triangleColors.clear();
+        // Grava triângulos e arestas (float) nos drawers da cena; o renderer
+        // só copia para a GPU de novo porque eles mudaram
+        std::vector<Vec3f> points;
+        std::vector<Color> colors;
         for (const auto &f : m_mesh.faces())
             for (std::size_t v : f.indices)
             {
-                m_trianglePoints.push_back(toFloat(m_mesh.vertices()[v]));
-                m_triangleColors.push_back(colorOf(v));
+                points.push_back(toFloat(m_mesh.vertices()[v]));
+                colors.push_back(colorOf(v));
             }
+        m_faces.clear();
+        m_faces.rastColoredFaces(points.data(), colors.data(), points.size() / 3);
 
-        m_edgePoints.clear();
+        points.clear();
         for (const auto &e : m_mesh.edges())
         {
-            m_edgePoints.push_back(toFloat(m_mesh.vertices()[e.v1]));
-            m_edgePoints.push_back(toFloat(m_mesh.vertices()[e.v2]));
+            points.push_back(toFloat(m_mesh.vertices()[e.v1]));
+            points.push_back(toFloat(m_mesh.vertices()[e.v2]));
         }
+        m_edges.clear();
+        m_edges.rastLines(points.data(), points.size() / 2, Color{0.1f, 0.1f, 0.1f, 1.0f}, 1.0f);
+
+        m_rebuild.stop();
     }
 
     // Parâmetros da interface
@@ -218,9 +228,11 @@ private:
     double m_h = 0.0;
     int m_euler = 0;
     ErrorStats m_errorK, m_errorH;
-    std::vector<Vec3f> m_trianglePoints;
-    std::vector<Color> m_triangleColors;
-    std::vector<Vec3f> m_edgePoints;
+
+    // Cena gravada (vai para a GPU só quando muda)
+    DrawerVulkan m_faces;
+    DrawerVulkan m_edges;
+    RebuildControl m_rebuild;
 };
 
 std::unique_ptr<App> makeCurvatureApp()

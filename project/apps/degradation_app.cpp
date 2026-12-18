@@ -59,14 +59,14 @@ public:
     // Vista oblíqua de cima, olhando para o centro do modelo
     CameraPose initialCamera() const override { return {Vec3f{0.5f, 0.5f, 0.1f}, 2.2f, -60.0f}; }
 
+    // A malha já está gravada nos drawers da cena: aqui só pede para desenhar
     void render(DrawerVulkan &drawer) override
     {
-        drawer.rastColoredFaces(m_trianglePoints.data(), m_triangleColors.data(), m_trianglePoints.size() / 3);
-
+        drawer.draw(m_faces);
         if (m_showEdges)
-            drawer.rastLines(m_edgePoints.data(), m_edgePoints.size() / 2, Color{0.1f, 0.1f, 0.1f, 1.0f}, 1.0f);
+            drawer.draw(m_edges);
         if (m_showPatches)
-            drawer.rastLines(m_patchPoints.data(), m_patchPoints.size() / 2, Color{1.0f, 0.45f, 0.0f, 1.0f}, 2.0f);
+            drawer.draw(m_patches);
     }
 
     void ui() override
@@ -80,21 +80,22 @@ public:
         ImGui::SeparatorText("Modelo (patches de Sombra)");
         const char *models[] = {"Patch didatico (Bezier)", "Terreno (8x8 patches de Hermite)",
                                 "Paraboloide (Bezier)"};
-        changed |= ImGui::Combo("Modelo", &m_model, models, IM_ARRAYSIZE(models));
-        changed |= ImGui::SliderInt("Nivel", &m_level, 0, 6);
+        changed |= m_rebuild.apply(ImGui::Combo("Modelo", &m_model, models, IM_ARRAYSIZE(models)));
+        changed |= m_rebuild.apply(ImGui::SliderInt("Nivel", &m_level, 0, 6));
 
         ImGui::SeparatorText("Degradacao (cada fator sozinho)");
-        changed |= ImGui::SliderFloat("Anisotropia", &m_anisotropy, 0.2f, 5.0f, "%.2f", ImGuiSliderFlags_Logarithmic);
+        changed |= m_rebuild.apply(
+            ImGui::SliderFloat("Anisotropia", &m_anisotropy, 0.2f, 5.0f, "%.2f", ImGuiSliderFlags_Logarithmic));
         ImGui::SameLine();
         ImGui::TextDisabled("(?)");
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("> 1: agulhas   < 1: tampas   1: regular");
-        changed |= ImGui::SliderFloat("Variacao de tamanho", &m_sizeRatio, 1.0f, 16.0f, "%.1f x",
-                                      ImGuiSliderFlags_Logarithmic);
-        changed |= ImGui::SliderFloat("Jitter", &m_jitter, 0.0f, 0.45f, "%.2f passo");
-        changed |= ImGui::SliderFloat("Flips", &m_flips, 0.0f, 0.33f, "%.2f das arestas");
-        changed |= ImGui::SliderFloat("Ruido normal", &m_noise, 0.0f, 0.2f, "%.3f h");
-        changed |= ImGui::InputInt("Semente", &m_seed);
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Variacao de tamanho", &m_sizeRatio, 1.0f, 16.0f, "%.1f x",
+                                                      ImGuiSliderFlags_Logarithmic));
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Jitter", &m_jitter, 0.0f, 0.45f, "%.2f passo"));
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Flips", &m_flips, 0.0f, 0.33f, "%.2f das arestas"));
+        changed |= m_rebuild.apply(ImGui::SliderFloat("Ruido normal", &m_noise, 0.0f, 0.2f, "%.3f h"));
+        changed |= m_rebuild.apply(ImGui::InputInt("Semente", &m_seed));
         if (ImGui::Button("Voltar a malha regular"))
         {
             m_anisotropy = m_sizeRatio = 1.0f;
@@ -103,7 +104,7 @@ public:
         }
 
         ImGui::SeparatorText("Exibicao");
-        changed |= ImGui::Combo("Cor", &m_display, DisplayNames, IM_ARRAYSIZE(DisplayNames));
+        changed |= m_rebuild.apply(ImGui::Combo("Cor", &m_display, DisplayNames, IM_ARRAYSIZE(DisplayNames)));
         ImGui::Checkbox("Arestas", &m_showEdges);
         ImGui::SameLine();
         ImGui::Checkbox("Bordas dos patches", &m_showPatches);
@@ -111,6 +112,9 @@ public:
             ImGui::TextDisabled("Claro = maior triangulo, escuro = menor");
         else if (m_display <= static_cast<int>(Display::Valence))
             ImGui::TextDisabled("Escuro = ruim, claro = ideal");
+
+        if (m_rebuild.slow())
+            ImGui::TextDisabled("Malha grande (%.0f ms): mudancas aplicadas ao soltar", m_rebuild.lastMs());
 
         if (changed)
             rebuild();
@@ -168,6 +172,7 @@ private:
     // Refaz a malha, os indicadores e as cores a partir dos parâmetros da interface
     void rebuild()
     {
+        m_rebuild.start();
         const PatchModel model = currentModel();
 
         Degradation d;
@@ -237,44 +242,54 @@ private:
         const bool perFace = display <= Display::Area;
         const bool signedValue = display == Display::DillK || display == Display::DillH;
 
-        m_trianglePoints.clear();
-        m_triangleColors.clear();
+        // Grava a cena (triângulos, arestas, bordas dos patches) nos drawers;
+        // o renderer só copia para a GPU de novo porque eles mudaram
+        std::vector<Vec3f> points;
+        std::vector<Color> colors;
         for (std::size_t f = 0; f < mesh.faceCount(); ++f)
             for (std::size_t v : mesh.faces()[f].indices)
             {
-                m_trianglePoints.push_back(toFloat(V[v]));
+                points.push_back(toFloat(V[v]));
                 if (display == Display::Plain)
-                    m_triangleColors.push_back({0.75f, 0.75f, 0.8f, 1.0f});
+                    colors.push_back({0.75f, 0.75f, 0.8f, 1.0f});
                 else if (perFace)
-                    m_triangleColors.push_back(sequentialColor(faceValue[f]));
+                    colors.push_back(sequentialColor(faceValue[f]));
                 else if (signedValue)
-                    m_triangleColors.push_back(divergingColor(vertexValue[v], range));
+                    colors.push_back(divergingColor(vertexValue[v], range));
                 else
-                    m_triangleColors.push_back(sequentialColor(vertexValue[v]));
+                    colors.push_back(sequentialColor(vertexValue[v]));
             }
+        m_faces.clear();
+        m_faces.rastColoredFaces(points.data(), colors.data(), points.size() / 3);
 
-        m_edgePoints.clear();
+        points.clear();
         for (const auto &e : mesh.edges())
         {
-            m_edgePoints.push_back(toFloat(V[e.v1]));
-            m_edgePoints.push_back(toFloat(V[e.v2]));
+            points.push_back(toFloat(V[e.v1]));
+            points.push_back(toFloat(V[e.v2]));
         }
+        m_edges.clear();
+        m_edges.rastLines(points.data(), points.size() / 2, Color{0.1f, 0.1f, 0.1f, 1.0f}, 1.0f);
 
         // Curvas de borda de cada patch: s = i / nu e t = j / nv
-        m_patchPoints.clear();
+        points.clear();
         const int samples = 64;
         auto addCurve = [&](auto point)
         {
             for (int k = 0; k < samples; ++k)
             {
-                m_patchPoints.push_back(toFloat(point(double(k) / samples)));
-                m_patchPoints.push_back(toFloat(point(double(k + 1) / samples)));
+                points.push_back(toFloat(point(double(k) / samples)));
+                points.push_back(toFloat(point(double(k + 1) / samples)));
             }
         };
         for (int i = 0; i <= model.nu; ++i)
             addCurve([&](double t) { return evaluate(model, double(i) / model.nu, t).p; });
         for (int j = 0; j <= model.nv; ++j)
             addCurve([&](double s) { return evaluate(model, s, double(j) / model.nv).p; });
+        m_patches.clear();
+        m_patches.rastLines(points.data(), points.size() / 2, Color{1.0f, 0.45f, 0.0f, 1.0f}, 2.0f);
+
+        m_rebuild.stop();
     }
 
     // Média e pior valor de cada indicador nos vértices interiores
@@ -329,10 +344,12 @@ private:
     int m_euler = 0;
     int m_needles = 0, m_caps = 0;
     Summary m_summary[6];
-    std::vector<Vec3f> m_trianglePoints;
-    std::vector<Color> m_triangleColors;
-    std::vector<Vec3f> m_edgePoints;
-    std::vector<Vec3f> m_patchPoints;
+
+    // Cena gravada (vai para a GPU só quando muda)
+    DrawerVulkan m_faces;
+    DrawerVulkan m_edges;
+    DrawerVulkan m_patches;
+    RebuildControl m_rebuild;
 };
 
 std::unique_ptr<App> makeDegradationApp()

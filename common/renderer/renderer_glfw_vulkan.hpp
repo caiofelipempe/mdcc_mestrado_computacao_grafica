@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,7 @@ private:
     void createPipelines();
     void createCommandsAndSync();
     void uploadVertices(const DrawerVulkan &drawer);
+    void freeUnusedBuffers();
     void recordCommands(VkCommandBuffer cmd, const DrawerVulkan &drawer, std::uint32_t imageIndex);
     void drawFrame(DrawerVulkan &drawer);
     void cleanupVulkan();
@@ -164,11 +166,21 @@ private:
     VkSemaphore m_imageAvailable = VK_NULL_HANDLE;
     VkFence m_frameFence = VK_NULL_HANDLE;
 
-    // Buffer de vértices visível pela CPU, cresce conforme necessário
-    VkBuffer m_vertexBuffer = VK_NULL_HANDLE;
-    VkDeviceMemory m_vertexMemory = VK_NULL_HANDLE;
-    void *m_vertexMapped = nullptr;
-    VkDeviceSize m_vertexCapacity = 0;
+    // Um buffer de vértices por drawer (o do quadro e cada cena gravada com
+    // DrawerVulkan::draw). Os vértices só são copiados quando a versão do
+    // drawer muda; buffers de drawers que deixaram de ser desenhados são liberados.
+    struct VertexBuffer
+    {
+        VkBuffer buffer = VK_NULL_HANDLE;
+        VkDeviceMemory memory = VK_NULL_HANDLE;
+        void *mapped = nullptr;
+        VkDeviceSize capacity = 0;
+        std::uint64_t version = ~0ull; // versão do drawer copiada por último
+        bool used = false;             // desenhado neste quadro
+    };
+    std::map<std::uint64_t, VertexBuffer> m_vertexBuffers; // chave: id do drawer
+
+    std::string m_deviceName; // GPU escolhida
 
     VkDescriptorPool m_imguiDescriptorPool = VK_NULL_HANDLE;
 
@@ -176,5 +188,11 @@ protected:
     GLFWwindow *const window()
     {
         return m_window;
+    }
+
+    // Nome da GPU usada (ex.: para saber se é a placa de vídeo ou o llvmpipe, na CPU)
+    const std::string &gpuName() const
+    {
+        return m_deviceName;
     }
 };

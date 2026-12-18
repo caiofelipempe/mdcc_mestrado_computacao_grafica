@@ -20,6 +20,29 @@ namespace
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────
+//  Cena gravada
+// ─────────────────────────────────────────────────────────────────────
+DrawerVulkan::DrawerVulkan()
+{
+    static std::uint64_t nextId = 1;
+    m_id = nextId++;
+}
+
+void DrawerVulkan::draw(const DrawerVulkan &scene)
+{
+    if (!scene.empty())
+        m_scenes.push_back(&scene);
+}
+
+void DrawerVulkan::clear()
+{
+    m_vertices.clear();
+    m_commands.clear();
+    m_scenes.clear();
+    ++m_version;
+}
+
+// ─────────────────────────────────────────────────────────────────────
 //  Auxiliares
 // ─────────────────────────────────────────────────────────────────────
 void DrawerVulkan::addVertex(const Vec3f &position, const Vec3f &normal, const Color &color)
@@ -38,6 +61,7 @@ void DrawerVulkan::addCommand(Primitive primitive, std::size_t firstVertex, floa
     if (count == 0)
         return;
 
+    ++m_version;
     m_commands.push_back({
         primitive,
         static_cast<std::uint32_t>(firstVertex),
@@ -191,6 +215,5 @@ void DrawerVulkan::rastMeshes(const Mesh3f *meshes, std::size_t count,
 // ─────────────────────────────────────────────────────────────────────
 void DrawerVulkan::frameBegin()
 {
-    m_vertices.clear();
-    m_commands.clear();
+    clear();
 }
