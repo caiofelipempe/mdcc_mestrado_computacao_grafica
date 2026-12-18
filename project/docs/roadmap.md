@@ -32,7 +32,8 @@ Cada etapa só é considerada concluída quando todos os critérios estão cumpr
 
 ### E2. Estimadores de referência (fev a abr/2027)
 - [x] Déficit angular (K) e Laplaciano cotangente (H). Ver `curvature/estimators.cpp`.
-- [ ] Pelo menos um estimador por ajuste local (ex.: quádrica ou tensor de curvatura).
+- [x] Estimadores por ajuste local: quádrica no 2-anel (K e H) e tensor de curvatura de Rusinkiewicz (K e H);
+  H também pelo ângulo diedral.
 - [x] Superfícies analíticas: esfera, toro, sela e elipsoide (`curvature/surfaces.cpp`).
 
 **Critério:** os testes (`ctest`) passam; o Gauss–Bonnet discreto fecha em 2πχ; o erro na esfera regular cai com o refinamento.

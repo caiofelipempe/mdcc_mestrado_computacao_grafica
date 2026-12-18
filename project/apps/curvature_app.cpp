@@ -76,7 +76,7 @@ public:
     void ui() override
     {
         ImGui::SetNextWindowPos({10, 30}, ImGuiCond_Appearing); // abaixo do menu, ao abrir o app
-        ImGui::SetNextWindowSize({380, 0}, ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize({460, 0}, ImGuiCond_FirstUseEver);
         ImGui::Begin("Curvatura");
 
         bool changed = false;
@@ -92,6 +92,10 @@ public:
         changed |= m_rebuild.apply(ImGui::SliderFloat("Jitter tangencial", &m_jitter, 0.0f, 0.45f, "%.2f h"));
         changed |= m_rebuild.apply(ImGui::SliderFloat("Ruido normal", &m_noise, 0.0f, 0.2f, "%.3f h"));
         changed |= m_rebuild.apply(ImGui::InputInt("Semente", &m_seed));
+
+        ImGui::SeparatorText("Estimadores");
+        changed |= m_rebuild.apply(estimatorCombo("Estimador de K", Quantity::Gaussian, m_estimatorK));
+        changed |= m_rebuild.apply(estimatorCombo("Estimador de H", Quantity::Mean, m_estimatorH));
 
         ImGui::SeparatorText("Exibicao");
         changed |= m_rebuild.apply(ImGui::Combo("Valor", &m_display, DisplayNames, IM_ARRAYSIZE(DisplayNames)));
@@ -111,27 +115,30 @@ public:
         ImGui::Text("h medio: %.4g", m_h);
         ImGui::Text("Escala de cor: +/- %.4g", m_range);
 
-        if (ImGui::BeginTable("erros", 4, ImGuiTableFlags_Borders))
+        if (ImGui::BeginTable("erros", 5, ImGuiTableFlags_Borders))
         {
             ImGui::TableSetupColumn("Estimador");
+            ImGui::TableSetupColumn("");
             ImGui::TableSetupColumn("RMSE");
             ImGui::TableSetupColumn("Erro max");
             ImGui::TableSetupColumn("Invalidos");
             ImGui::TableHeadersRow();
 
-            const ErrorStats *stats[] = {&m_errorK, &m_errorH};
-            const char *labels[] = {"K deficit", "H cotangente"};
-            for (int i = 0; i < 2; ++i)
+            const auto &estimators = allEstimators();
+            for (std::size_t i = 0; i < estimators.size(); ++i)
             {
+                const ErrorStats &st = m_errors[i];
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextUnformatted(labels[i]);
+                ImGui::TextUnformatted(estimators[i].name);
                 ImGui::TableNextColumn();
-                ImGui::Text("%.3g", stats[i]->rmse);
+                ImGui::TextUnformatted(quantityName(estimators[i].quantity));
                 ImGui::TableNextColumn();
-                ImGui::Text("%.3g", stats[i]->maxAbs);
+                ImGui::Text("%.3g", st.rmse);
                 ImGui::TableNextColumn();
-                ImGui::Text("%d", stats[i]->invalid);
+                ImGui::Text("%.3g", st.maxAbs);
+                ImGui::TableNextColumn();
+                ImGui::Text("%d", st.invalid);
             }
             ImGui::EndTable();
         }
@@ -140,6 +147,38 @@ public:
     }
 
 private:
+    /**
+     * @brief Combo com os estimadores de uma grandeza.
+     * @param index Índice em allEstimators() do estimador escolhido.
+     * @return true se a escolha mudou.
+     */
+    static bool estimatorCombo(const char *label, Quantity quantity, int &index)
+    {
+        const auto &estimators = allEstimators();
+        bool changed = false;
+        if (ImGui::BeginCombo(label, estimators[index].name))
+        {
+            for (int i = 0; i < static_cast<int>(estimators.size()); ++i)
+                if (estimators[i].quantity == quantity && ImGui::Selectable(estimators[i].name, i == index))
+                {
+                    changed = i != index;
+                    index = i;
+                }
+            ImGui::EndCombo();
+        }
+        return changed;
+    }
+
+    /** @brief Índice em allEstimators() do primeiro estimador de @p quantity. */
+    static int firstEstimator(Quantity quantity)
+    {
+        const auto &estimators = allEstimators();
+        for (int i = 0; i < static_cast<int>(estimators.size()); ++i)
+            if (estimators[i].quantity == quantity)
+                return i;
+        return 0;
+    }
+
     /** @brief Recalcula malha, estimativas, erros e cores a partir dos parâmetros da interface. */
     void rebuild()
     {
@@ -153,12 +192,21 @@ private:
         m_euler = eulerCharacteristic(m_mesh);
         const auto boundary = boundaryVertices(m_mesh);
 
-        const auto estimatedK = gaussianAngleDefect(m_mesh);
         const auto exactK = exactValues(m_surface, m_mesh, Quantity::Gaussian);
-        const auto estimatedH = meanCotangentLaplacian(m_mesh);
         const auto exactH = exactValues(m_surface, m_mesh, Quantity::Mean);
-        m_errorK = computeErrors(estimatedK, exactK, boundary);
-        m_errorH = computeErrors(estimatedH, exactH, boundary);
+
+        // Todos os estimadores, para a tabela; os escolhidos são os exibidos
+        const auto &estimators = allEstimators();
+        std::vector<std::vector<double>> estimates(estimators.size());
+        m_errors.resize(estimators.size());
+        for (std::size_t i = 0; i < estimators.size(); ++i)
+        {
+            estimates[i] = estimators[i].compute(m_mesh);
+            const auto &exact = estimators[i].quantity == Quantity::Gaussian ? exactK : exactH;
+            m_errors[i] = computeErrors(estimates[i], exact, boundary);
+        }
+        const auto &estimatedK = estimates[m_estimatorK];
+        const auto &estimatedH = estimates[m_estimatorH];
 
         // Valor exibido em cada vértice
         std::vector<double> value(m_mesh.vertexCount());
@@ -221,6 +269,8 @@ private:
     float m_jitter = 0.0f;
     float m_noise = 0.0f;
     int m_seed = 1;
+    int m_estimatorK = firstEstimator(Quantity::Gaussian); ///< Índice em allEstimators().
+    int m_estimatorH = firstEstimator(Quantity::Mean);     ///< Índice em allEstimators().
     int m_display = static_cast<int>(Display::ErrorH);
     bool m_autoRange = true;
     float m_range = 1.0f;
@@ -229,7 +279,7 @@ private:
     Mesh3d m_mesh;
     double m_h = 0.0;
     int m_euler = 0;
-    ErrorStats m_errorK, m_errorH;
+    std::vector<ErrorStats> m_errors; ///< Erro de cada estimador de allEstimators().
 
     DrawerVulkan m_faces; ///< Triângulos coloridos (cena gravada).
     DrawerVulkan m_edges; ///< Arestas da malha (cena gravada).

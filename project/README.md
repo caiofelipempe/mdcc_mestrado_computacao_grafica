@@ -12,7 +12,7 @@ project/
 ├── curvature/        biblioteca (C++, sem interface gráfica)
 │   ├── surfaces      superfícies de teste com curvatura exata, geração e perturbação de malhas
 │   ├── mesh_utils    ângulos, áreas de Voronoi mistas, normais, borda, característica de Euler
-│   ├── estimators    estimadores de curvatura (déficit angular, Laplaciano cotangente, ...)
+│   ├── estimators    estimadores de K e H (déficit angular, Laplaciano cotangente, ângulo diedral, quádrica, tensor)
 │   ├── patches       patches de Bézier e Hermite (Sombra 2016) e curvatura de Dill
 │   ├── degradations  malhas com degradação controlada sobre os patches (etapa 2)
 │   ├── quality       indicadores de qualidade local por vértice (etapa 4, hipótese H1)

@@ -85,12 +85,23 @@ namespace curvature
 
     std::vector<double> mixedVoronoiAreas(const Mesh3d &mesh)
     {
+        std::vector<double> area(mesh.vertexCount(), 0.0);
+        const auto corner = mixedVoronoiCornerAreas(mesh);
+        for (std::size_t f = 0; f < mesh.faceCount(); ++f)
+            for (int k = 0; k < 3; ++k)
+                area[mesh.faces()[f].indices[k]] += corner[f][k];
+        return area;
+    }
+
+    std::vector<std::array<double, 3>> mixedVoronoiCornerAreas(const Mesh3d &mesh)
+    {
         const auto &V = mesh.vertices();
-        std::vector<double> area(V.size(), 0.0);
+        std::vector<std::array<double, 3>> area(mesh.faceCount());
         const double rightAngle = std::numbers::pi / 2.0;
 
-        for (const auto &f : mesh.faces())
+        for (std::size_t fi = 0; fi < mesh.faceCount(); ++fi)
         {
+            const auto &f = mesh.faces()[fi];
             const std::size_t idx[3] = {f.indices[0], f.indices[1], f.indices[2]};
             const Vec3d p[3] = {V[idx[0]], V[idx[1]], V[idx[2]]};
 
@@ -112,20 +123,38 @@ namespace curvature
                     // Região de Voronoi: (|PR|² cot Q + |PQ|² cot R) / 8
                     const double cotQ = cornerCotangent(Q, R, P);
                     const double cotR = cornerCotangent(R, P, Q);
-                    area[idx[k]] += ((R - P).sqrNorm() * cotQ + (Q - P).sqrNorm() * cotR) / 8.0;
+                    area[fi][k] = ((R - P).sqrNorm() * cotQ + (Q - P).sqrNorm() * cotR) / 8.0;
                 }
                 else if (angle[k] > rightAngle)
                 {
-                    area[idx[k]] += faceArea / 2.0; // vértice do ângulo obtuso
+                    area[fi][k] = faceArea / 2.0; // vértice do ângulo obtuso
                 }
                 else
                 {
-                    area[idx[k]] += faceArea / 4.0;
+                    area[fi][k] = faceArea / 4.0;
                 }
             }
         }
 
         return area;
+    }
+
+    std::vector<std::vector<std::size_t>> vertexNeighbors(const Mesh3d &mesh)
+    {
+        std::vector<std::vector<std::size_t>> neighbors(mesh.vertexCount());
+        for (const auto &f : mesh.faces())
+            for (int k = 0; k < 3; ++k)
+            {
+                neighbors[f.indices[k]].push_back(f.indices[(k + 1) % 3]);
+                neighbors[f.indices[k]].push_back(f.indices[(k + 2) % 3]);
+            }
+
+        for (auto &n : neighbors)
+        {
+            std::ranges::sort(n);
+            n.erase(std::unique(n.begin(), n.end()), n.end());
+        }
+        return neighbors;
     }
 
     int eulerCharacteristic(const Mesh3d &mesh)

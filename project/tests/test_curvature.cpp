@@ -1,7 +1,7 @@
 /**
  * @file test_curvature.cpp
  * @brief Testes dos estimadores: Gauss-Bonnet discreto, precisão em malhas regulares,
- *        convergência com o refinamento e sinais da curvatura.
+ *        convergência com o refinamento e sinais da curvatura, para todos os estimadores.
  */
 
 #include "estimators.hpp"
@@ -37,11 +37,10 @@ namespace
         return s;
     }
 
-    /** @brief Erro do estimador padrão da grandeza @p q na malha. */
-    ErrorStats errors(const Surface &s, const Mesh3d &mesh, Quantity q)
+    /** @brief Erro do estimador @p e na malha. */
+    ErrorStats errors(const Surface &s, const Mesh3d &mesh, const Estimator &e)
     {
-        const auto &estimator = q == Quantity::Gaussian ? gaussianAngleDefect : meanCotangentLaplacian;
-        return computeErrors(estimator(mesh), exactValues(s, mesh, q), boundaryVertices(mesh));
+        return computeErrors(e.compute(mesh), exactValues(s, mesh, e.quantity), boundaryVertices(mesh));
     }
 
     /** @brief Superfície do tipo @p kind com os parâmetros padrão. */
@@ -90,22 +89,28 @@ int main()
     {
         const Surface s = surface(SurfaceKind::Sphere);
         const Mesh3d mesh = makeMesh(s, 4);
-        check(errors(s, mesh, Quantity::Gaussian).rmse < 0.02, "RMSE de K < 2%", errors(s, mesh, Quantity::Gaussian).rmse);
-        check(errors(s, mesh, Quantity::Mean).rmse < 0.02, "RMSE de H < 2%", errors(s, mesh, Quantity::Mean).rmse);
+        for (const Estimator &e : allEstimators())
+        {
+            const ErrorStats st = errors(s, mesh, e);
+            char what[64];
+            std::snprintf(what, sizeof(what), "%s: RMSE < 2%%, sem invalidos", e.name);
+            check(st.rmse < 0.02 && st.invalid == 0, what, st.rmse);
+        }
     }
 
     // ── Convergência: o erro diminui com o refinamento ────────────────────
     std::printf("\nConvergencia (malhas regulares)\n");
+    // Erros abaixo de 1e-10 são arredondamento (estimador exato naquela malha)
     for (SurfaceKind kind : AllSurfaces)
-        for (Quantity q : {Quantity::Gaussian, Quantity::Mean})
+        for (const Estimator &e : allEstimators())
         {
             const Surface s = surface(kind);
-            const double coarse = errors(s, makeMesh(s, 2), q).rmse;
-            const double fine = errors(s, makeMesh(s, 4), q).rmse;
+            const double coarse = errors(s, makeMesh(s, 2), e).rmse;
+            const double fine = errors(s, makeMesh(s, 4), e).rmse;
 
-            char what[64];
-            std::snprintf(what, sizeof(what), "%s, %s: RMSE nivel 4 < nivel 2", surfaceName(kind), quantityName(q));
-            check(fine < coarse, what, fine / coarse);
+            char what[96];
+            std::snprintf(what, sizeof(what), "%s, %s: RMSE nivel 4 < nivel 2", surfaceName(kind), e.name);
+            check(fine < coarse || fine < 1e-10, what, fine);
         }
 
     // ── Sinais (preservação geométrica) ────────────────────────────────────
@@ -113,20 +118,32 @@ int main()
     {
         const Surface s = surface(SurfaceKind::Torus);
         const Mesh3d mesh = makeMesh(s, 3);
-        const auto K = gaussianAngleDefect(mesh);
-
-        int wrong = 0;
-        for (std::size_t i = 0; i < mesh.vertexCount(); ++i)
-        {
-            const double exact = exactGaussianCurvature(s, mesh.vertices()[i]);
-            if (std::abs(exact) > 0.1 && (K[i] > 0) != (exact > 0))
-                ++wrong;
-        }
-        check(wrong == 0, "toro: sinal de K correto longe de K = 0", wrong);
-
         const Surface sphere = surface(SurfaceKind::Sphere);
-        const auto H = meanCotangentLaplacian(makeMesh(sphere, 2));
-        check(H[0] > 0, "esfera: H > 0 com normal para fora", H[0]);
+        const Mesh3d sphereMesh = makeMesh(sphere, 2);
+
+        for (const Estimator &e : allEstimators())
+        {
+            char what[96];
+            if (e.quantity == Quantity::Gaussian)
+            {
+                const auto K = e.compute(mesh);
+                int wrong = 0;
+                for (std::size_t i = 0; i < mesh.vertexCount(); ++i)
+                {
+                    const double exact = exactGaussianCurvature(s, mesh.vertices()[i]);
+                    if (std::abs(exact) > 0.1 && (K[i] > 0) != (exact > 0))
+                        ++wrong;
+                }
+                std::snprintf(what, sizeof(what), "%s: sinal de K no toro correto longe de K = 0", e.name);
+                check(wrong == 0, what, wrong);
+            }
+            else
+            {
+                const auto H = e.compute(sphereMesh);
+                std::snprintf(what, sizeof(what), "%s: H > 0 na esfera com normal para fora", e.name);
+                check(H[0] > 0, what, H[0]);
+            }
+        }
     }
 
     std::printf("\n%s (%d falha(s))\n", failures == 0 ? "TUDO OK" : "HA FALHAS", failures);

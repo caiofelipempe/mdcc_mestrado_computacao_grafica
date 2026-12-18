@@ -9,6 +9,7 @@
 
 #include "mesh.hpp"
 
+#include <array>
 #include <vector>
 
 namespace curvature
@@ -45,6 +46,17 @@ namespace curvature
      * vértices é igual à área total da malha.
      */
     std::vector<double> mixedVoronoiAreas(const Mesh3d &mesh);
+
+    /**
+     * @brief Parcela da área de Voronoi mista de cada canto de cada face.
+     *
+     * cornerAreas[f][k] é a área que a face f atribui ao vértice f.indices[k];
+     * mixedVoronoiAreas() é a soma dessas parcelas por vértice.
+     */
+    std::vector<std::array<double, 3>> mixedVoronoiCornerAreas(const Mesh3d &mesh);
+
+    /** @brief Vizinhos de cada vértice (ligados por uma aresta), em ordem crescente e sem repetição. */
+    std::vector<std::vector<std::size_t>> vertexNeighbors(const Mesh3d &mesh);
 
     /** @brief Característica de Euler χ = V - E + F (esfera 2, toro 0, disco 1). */
     int eulerCharacteristic(const Mesh3d &mesh);
