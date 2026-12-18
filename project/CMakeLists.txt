@@ -17,7 +17,16 @@ target_link_libraries(dissertacao_benchmark PRIVATE curvature)
 add_executable(dissertacao_viewer apps/viewer.cpp)
 target_link_libraries(dissertacao_viewer PRIVATE curvature renderer imgui::imgui)
 
+# Visualizador da degradação controlada das malhas sobre os patches de Sombra
+add_executable(dissertacao_degradacao apps/degradation_viewer.cpp)
+target_link_libraries(dissertacao_degradacao PRIVATE curvature renderer imgui::imgui)
+
 # Testes de validação
 add_executable(dissertacao_tests tests/test_curvature.cpp)
 target_link_libraries(dissertacao_tests PRIVATE curvature)
 add_test(NAME curvature COMMAND dissertacao_tests)
+
+# Testes dos patches de Sombra e das malhas degradadas
+add_executable(dissertacao_tests_malhas tests/test_meshes.cpp)
+target_link_libraries(dissertacao_tests_malhas PRIVATE curvature)
+add_test(NAME malhas COMMAND dissertacao_tests_malhas)

@@ -108,7 +108,7 @@ int main(int argc, char **argv)
                                                   "%s,%d,%u,%g,%g,%s,%zu,%.6g,%.6g,%.6g,%.4f,%.4f,%.4f,%d\n",
                                                   surfaceName(kind), level, seed, jitter, noise, est.name, i,
                                                   exact[i], estimated[i], std::abs(estimated[i] - exact[i]),
-                                                  q.minAngle, q.maxAngle, q.sizeVariation, q.valence);
+                                                  q.minAngle, q.maxAngle, q.areaVariation, q.valence);
                                     vertices << line;
                                 }
                         }

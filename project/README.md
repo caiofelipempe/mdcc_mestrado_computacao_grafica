@@ -13,12 +13,15 @@ project/
 │   ├── surfaces      superfícies de teste com curvatura exata, geração e perturbação de malhas
 │   ├── mesh_utils    ângulos, áreas de Voronoi mistas, normais, borda, característica de Euler
 │   ├── estimators    estimadores de curvatura (déficit angular, Laplaciano cotangente, ...)
-│   ├── quality       indicadores de qualidade local por vértice (hipótese H1)
+│   ├── patches       patches de Bézier e Hermite (Sombra 2016) e curvatura de Dill
+│   ├── degradations  malhas com degradação controlada sobre os patches (etapa 2)
+│   ├── quality       indicadores de qualidade local por vértice (etapa 4, hipótese H1)
 │   └── metrics       erro em relação à curvatura exata
 ├── apps/
 │   ├── benchmark     roda todos os experimentos e grava CSVs
-│   └── viewer        visualizador interativo (mapa de cores de curvatura, erro, qualidade)
-├── tests/            validação dos estimadores (Gauss-Bonnet, convergência, sinais)
+│   ├── viewer        visualizador interativo (mapa de cores de curvatura, erro, qualidade)
+│   └── degradation_viewer  mostra cada degradação e os indicadores sobre os patches
+├── tests/            validação dos estimadores e das malhas degradadas
 ├── analysis/         scripts Python que geram os gráficos a partir dos CSVs
 ├── docs/             roadmap, proposta, referencias.bib
 │   ├── notas/        suas anotações e fichamentos (versionados)
@@ -36,6 +39,7 @@ python build.py build                       # compila tudo (BUILD_PROJECT=ON por
 ctest --test-dir build -R curvature --output-on-failure
 
 ./build/project/dissertacao_viewer           # explorar interativamente
+./build/project/dissertacao_degradacao       # ver a degradação controlada nos patches
 ./build/project/dissertacao_benchmark project/results --vertices
 ```
 

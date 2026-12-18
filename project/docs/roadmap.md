@@ -39,7 +39,11 @@ Cada etapa só é considerada concluída quando todos os critérios estão cumpr
 
 ### E3. Protocolo experimental (mai a jul/2027): **marco decisivo**
 - [x] Perturbações reprodutíveis (com semente): deslocamento tangencial e ruído normal.
-- [ ] Outras fontes de irregularidade: triângulos agulha, variação brusca de tamanho, malhas reais.
+- [x] Patches paramétricos de Sombra (Bézier e Hermite) com curvatura de Dill (`curvature/patches.cpp`).
+- [x] Degradação controlada nos patches: anisotropia (agulhas/tampas), variação de tamanho, jitter, flips e
+  ruído (`curvature/degradations.cpp`), com os indicadores da etapa 4 (`curvature/quality.cpp`).
+- [ ] Degradações nas superfícies analíticas do benchmark; amostragem aleatória; malhas do gerador de Sombra
+  (quadtree com transições); malhas reais.
 - [ ] Gráficos de convergência e de qualidade x erro (`analysis/`).
 
 **Critério (jul/2027):** benchmark completo rodando e resultados quantitativos confiáveis. Se não estiver pronto,

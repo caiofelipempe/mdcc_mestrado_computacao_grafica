@@ -40,6 +40,25 @@
             ]
         },
         {
+            // Visualizador da degradação controlada (patches de Sombra)
+            "name": "Dissertação: Run degradação",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/build/project/dissertacao_degradacao",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "MIMode": "gdb",
+            "preLaunchTask": "Dissertação: build se necessário",
+            "setupCommands": [
+                {
+                    "description": "Pretty printing do gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
+            ]
+        },
+        {
             // Só compila: a task faz o build e o terminal mostra o resultado
             "name": "Dissertação: Build",
             "type": "node-terminal",
