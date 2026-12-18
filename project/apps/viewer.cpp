@@ -1,7 +1,9 @@
 // Visualizador interativo: mostra a curvatura estimada, a exata, o erro e a
 // qualidade da malha como mapa de cores, para inspecionar onde os estimadores falham.
 //
-// Câmera: botão direito arrasta para girar, roda do mouse para aproximar.
+// Câmera (trackball): botão direito arrasta para girar, roda do mouse para aproximar.
+//   - dentro do círculo: arraste reto gira em torno do eixo perpendicular ao movimento;
+//   - fora do círculo: movimento circular gira em torno da frente da câmera.
 
 #include "renderer_glfw_vulkan.hpp"
 
@@ -79,6 +81,11 @@ protected:
     {
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
         camera().setDistance(4.0f);
+
+        // Guarda a pose inicial para o botão "Resetar camera"
+        m_initialRotation = camera().rotation();
+        m_initialTarget = camera().target();
+        m_initialDistance = camera().distance();
         rebuild();
     }
 
@@ -88,16 +95,21 @@ protected:
         const InputState &in = input();
         const bool overUI = ImGui::GetIO().WantCaptureMouse;
 
-        const double dx = in.m_mouseX - m_lastMouseX;
-        const double dy = in.m_mouseY - m_lastMouseY;
+        const float x0 = static_cast<float>(m_lastMouseX), y0 = static_cast<float>(m_lastMouseY);
+        const float x1 = static_cast<float>(in.m_mouseX), y1 = static_cast<float>(in.m_mouseY);
         m_lastMouseX = in.m_mouseX;
         m_lastMouseY = in.m_mouseY;
 
+        m_rotating = in.rightMouse() && !overUI;
         if (overUI)
             return;
 
-        if (in.rightMouse())
-            camera().orbit(static_cast<float>(dx) * 0.3f, static_cast<float>(dy) * 0.3f);
+        if (m_rotating)
+        {
+            float cx, cy, radius;
+            arcballCircle(cx, cy, radius);
+            camera().arcball(x0, y0, x1, y1, cx, cy, radius);
+        }
 
         if (in.scrollOffset() != 0.0)
             camera().zoom(static_cast<float>(in.scrollOffset()) * 0.3f);
@@ -113,6 +125,14 @@ protected:
 
     void onUI() override
     {
+        // Mostra o círculo do trackball enquanto gira
+        if (m_rotating)
+        {
+            float cx, cy, radius;
+            arcballCircle(cx, cy, radius);
+            ImGui::GetBackgroundDrawList()->AddCircle({cx, cy}, radius, IM_COL32(255, 255, 255, 60), 96, 1.5f);
+        }
+
         ImGui::SetNextWindowPos({10, 10}, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize({380, 0}, ImGuiCond_FirstUseEver);
         ImGui::Begin("Curvatura");
@@ -173,11 +193,33 @@ protected:
             ImGui::EndTable();
         }
 
-        ImGui::TextDisabled("Botao direito: girar   Roda: zoom");
+        ImGui::SeparatorText("Camera");
+        if (ImGui::Button("Resetar camera"))
+            resetCamera();
+        ImGui::TextDisabled("Botao direito: girar (fora do circulo: rolar)");
+        ImGui::TextDisabled("Roda: zoom");
         ImGui::End();
     }
 
 private:
+    // Círculo do trackball: centro da janela, raio de 45% do menor lado
+    static void arcballCircle(float &cx, float &cy, float &radius)
+    {
+        const ImVec2 size = ImGui::GetIO().DisplaySize; // mesmas coordenadas do mouse
+        cx = 0.5f * size.x;
+        cy = 0.5f * size.y;
+        radius = 0.45f * std::min(size.x, size.y);
+    }
+
+    // Volta à pose inicial (rotação, alvo e distância). Não recria a Camera
+    // inteira para não perder a proporção da janela.
+    void resetCamera()
+    {
+        camera().setRotation(m_initialRotation);
+        camera().setTarget(m_initialTarget);
+        camera().setDistance(m_initialDistance);
+    }
+
     // Refaz malha, estimativas e cores a partir dos parâmetros da interface
     void rebuild()
     {
@@ -270,6 +312,11 @@ private:
 
     double m_lastMouseX = 0.0;
     double m_lastMouseY = 0.0;
+    bool m_rotating = false;
+
+    geometry::Rot3f m_initialRotation;
+    Vec3f m_initialTarget;
+    float m_initialDistance = 4.0f;
 };
 
 int main()

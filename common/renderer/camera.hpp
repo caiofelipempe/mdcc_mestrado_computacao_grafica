@@ -22,6 +22,18 @@ public:
         float deltaYaw,
         float deltaPitch);
 
+    // Trackball virtual (arcball de Shoemake): gira a cena como se o mouse
+    // arrastasse uma esfera de raio `radius` (pixels) centrada em (centerX, centerY).
+    //   - dentro do círculo: arraste em linha reta gira em torno do eixo
+    //     perpendicular ao movimento, no plano da tela;
+    //   - fora do círculo: movimento circular gira em torno da frente da câmera.
+    // (x0, y0) e (x1, y1) são as posições anterior e atual do mouse, em pixels.
+    void arcball(
+        float x0, float y0,
+        float x1, float y1,
+        float centerX, float centerY,
+        float radius);
+
     void pan(
         float dx,
         float dy);
