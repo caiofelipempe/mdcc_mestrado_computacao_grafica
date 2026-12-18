@@ -1,0 +1,527 @@
+% Material de estudo: fórmulas dos estimadores de curvatura discreta.
+% Compilar nesta pasta: latexmk -pdf estimadores.tex
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[brazilian]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{angles,quotes,calc,babel}
+\usepackage[most]{tcolorbox}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+
+% Caixas
+\newtcolorbox{intuicao}{colback=blue!4,colframe=blue!50!black,title=Intuição,fonttitle=\bfseries,breakable}
+\newtcolorbox{codigo}{colback=gray!6,colframe=gray!60!black,title=No código,fonttitle=\bfseries,breakable}
+\newtcolorbox{atencao}{colback=red!4,colframe=red!50!black,title=Ponto fraco,fonttitle=\bfseries,breakable}
+\newtcolorbox{ideia}{colback=green!5,colframe=green!40!black,title=Ideia de modificação,fonttitle=\bfseries,breakable}
+
+\theoremstyle{definition}
+\newtheorem{exercicio}{Exercício}
+\newtheorem{proposicao}{Proposição}
+
+\newcommand{\x}{\mathbf{x}}
+\newcommand{\n}{\mathbf{n}}
+\newcommand{\Lx}{\Delta\x}
+\newcommand{\file}[1]{\texttt{#1}}
+
+\title{Estimadores de Curvatura Discreta\\[0.3em]
+\large Material de estudo: fórmulas, deduções, pontos fracos e caminhos para melhorá-los}
+\author{Dissertação: Estimativa Robusta de Curvatura Discreta}
+\date{dezembro de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Este material explica os dois estimadores implementados em \file{project/curvature/}:
+o \emph{déficit angular} (curvatura gaussiana $K$) e o \emph{Laplaciano cotangente}
+(curvatura média $H$), além da \emph{área de Voronoi mista}, usada pelos dois.
+Para cada fórmula há a intuição, a dedução, onde ela está no código e onde ela falha.
+A seção~\ref{sec:modificar} reúne o que é preciso saber para propor modificações, e a
+seção~\ref{sec:exercicios} traz exercícios no papel e no código.
+A referência principal é \cite{meyer2003discrete}; o livro de Crane~\cite{crane2025ddg}
+cobre a mesma matéria com mais calma.
+\end{abstract}
+
+\tableofcontents
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Revisão: curvatura de superfícies suaves}
+
+Em cada ponto de uma superfície suave há uma normal unitária $\n$. Cortando a superfície
+por planos que contêm $\n$, obtemos curvas planas; a curvatura dessas curvas varia com a
+direção do corte, e seus valores máximo e mínimo são as \textbf{curvaturas principais}
+$\kappa_1$ e $\kappa_2$. Delas saem as duas grandezas que vamos estimar:
+\begin{equation}
+  K = \kappa_1 \kappa_2 \qquad\text{(gaussiana)},
+  \qquad\qquad
+  H = \frac{\kappa_1 + \kappa_2}{2} \qquad\text{(média)}.
+\end{equation}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Superfície & $\kappa_1,\ \kappa_2$ & $K$ & $H$ \\
+\midrule
+Plano & $0,\ 0$ & $0$ & $0$ \\
+Esfera de raio $r$ & $1/r,\ 1/r$ & $1/r^2$ & $1/r$ \\
+Cilindro de raio $r$ & $1/r,\ 0$ & $0$ & $1/(2r)$ \\
+Sela ($z = x^2 - y^2$ na origem) & $2,\ -2$ & $-4$ & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{intuicao}
+$K$ é \emph{intrínseca}: só depende de medir distâncias e ângulos \emph{sobre} a superfície
+(Teorema Egregium de Gauss). Por isso o cilindro, que é uma folha de papel enrolada, tem
+$K = 0$, como o plano. $H$ é \emph{extrínseca}: depende de como a superfície está dobrada
+no espaço. Essa diferença reaparece nos estimadores: o de $K$ só usa ângulos e áreas;
+o de $H$ precisa das posições e de uma normal.
+\end{intuicao}
+
+\paragraph{Convenção de sinais do projeto.} A normal aponta para fora (superfícies fechadas)
+ou para cima (sela), e $H > 0$ quando a normal aponta para longe do centro de curvatura.
+Assim a esfera tem $H = 1/r$ e uma tigela $z = x^2 + y^2$ com normal para cima tem $H < 0$.
+O sinal de $K$ não depende dessa escolha.
+
+\paragraph{Laplaciano da posição.} Um fato que vamos usar: aplicando o operador de
+Laplace--Beltrami $\Delta_S$ às coordenadas $\x = (x, y, z)$ da própria superfície,
+\begin{equation}\label{eq:laplace-H}
+  \Delta_S \x = -2H\n .
+\end{equation}
+Na esfera unitária, as funções $x$, $y$, $z$ são autofunções de $\Delta_S$ com autovalor $-2$,
+logo $\Delta_S\x = -2\x = -2 \cdot 1 \cdot \n$, como esperado.
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Notação para malhas}
+
+Uma malha triangular é \emph{plana por partes}: dentro de cada triângulo a curvatura é zero.
+Toda a curvatura fica concentrada nas arestas e nos vértices. Por isso um estimador
+discreto não mede a curvatura num ponto: ele mede \emph{quanta curvatura há perto do vértice}
+e divide por uma área. Notação:
+
+\begin{itemize}[nosep]
+  \item $\x_i$: posição do vértice $i$; $N(i)$: vizinhos de $i$ (o ``anel 1'').
+  \item $\theta_{i,f}$: ângulo do triângulo $f$ no vértice $i$.
+  \item $\alpha_{ij}$, $\beta_{ij}$: ângulos \emph{opostos} à aresta $ij$ nos dois
+        triângulos que a contêm (figura~\ref{fig:cot}).
+  \item $A_i$: área associada ao vértice $i$ (seção~\ref{sec:area}).
+\end{itemize}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.1]
+  \coordinate (i) at (0,0);
+  \coordinate (j) at (4,0);
+  \coordinate (k) at (1.6,2.2);
+  \coordinate (l) at (2.6,-2);
+  \draw[thick] (i) -- (j) -- (k) -- cycle;
+  \draw[thick] (i) -- (l) -- (j);
+  \draw[very thick,blue] (i) -- (j);
+  \pic[draw,red,"$\alpha_{ij}$",angle radius=6mm,angle eccentricity=1.7] {angle=i--k--j};
+  \pic[draw,red,"$\beta_{ij}$",angle radius=6mm,angle eccentricity=1.7] {angle=j--l--i};
+  \fill (i) circle (1.5pt) node[left] {$\x_i$};
+  \fill (j) circle (1.5pt) node[right] {$\x_j$};
+  \fill (k) circle (1.5pt) node[above] {$\x_k$};
+  \fill (l) circle (1.5pt) node[below] {$\x_l$};
+\end{tikzpicture}
+\caption{Os ângulos $\alpha_{ij}$ e $\beta_{ij}$ ficam opostos à aresta $ij$ (em azul).}
+\label{fig:cot}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Curvatura gaussiana: déficit angular}
+
+\begin{equation}\label{eq:deficit}
+  \boxed{\;K_i \approx \frac{2\pi - \sum_{f \ni i} \theta_{i,f}}{A_i}\;}
+\end{equation}
+
+\subsection{Intuição: planificar o anel}
+
+Recorte os triângulos em volta de $\x_i$ e tente deitá-los numa mesa.
+\begin{itemize}[nosep]
+  \item Se os ângulos somam exatamente $2\pi$, eles fecham um disco plano: não há curvatura.
+  \item Se somam \emph{menos} que $2\pi$, sobra uma fresta (figura~\ref{fig:deficit}): o anel
+        só fecha se virar um cone, como a ponta de uma esfera. $K > 0$.
+  \item Se somam \emph{mais} que $2\pi$, sobra pano: o anel ondula como uma sela. $K < 0$.
+\end{itemize}
+O \textbf{déficit angular} $2\pi - \sum\theta$ mede essa fresta.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.5]
+  \foreach \a in {0,60,...,240} {
+    \draw[thick,fill=orange!15] (0,0) -- (\a:1.6) -- (\a+60:1.6) -- cycle;
+  }
+  \draw[dashed,red] (0,0) -- (300:1.6);
+  \draw[dashed,red] (0,0) -- (360:1.6);
+  \draw[red,->] (305:1.1) arc (305:355:1.1);
+  \node[red] at (330:1.75) {$2\pi - \sum\theta$};
+  \fill (0,0) circle (1.2pt) node[left] {$\x_i$};
+  \node at (30:0.8) {$\theta$};
+\end{tikzpicture}
+\caption{Cinco triângulos equiláteros (vértice do icosaedro) somam $5\pi/3$; a fresta é $\pi/3$.}
+\label{fig:deficit}
+\end{figure}
+
+\subsection{Dedução pelo teorema de Gauss--Bonnet}
+
+Para um disco $D$ numa superfície, Gauss--Bonnet diz que
+$\int_D K\,dA + \oint_{\partial D} k_g\,ds = 2\pi$, onde $k_g$ é a curvatura geodésica
+da borda. Tome $D$ como o disco de raio pequeno $r$ em volta de $\x_i$ na malha. Planificado,
+ele é um setor circular de abertura $\sum\theta$: a borda tem comprimento $r\sum\theta$ e
+curvatura geodésica $1/r$, logo $\oint k_g\,ds = \sum\theta$. Então
+\begin{equation}
+  \int_D K\,dA = 2\pi - \sum_{f\ni i}\theta_{i,f},
+\end{equation}
+qualquer que seja $r$: toda a curvatura de $D$ está no vértice. Dividindo por $A_i$ obtemos
+a \emph{média} de $K$ na região do vértice, que é a equação~\eqref{eq:deficit}.
+
+\begin{intuicao}
+O numerador é exato: é a \emph{curvatura integrada} do vértice. A aproximação está toda
+em dividir pela área $A_i$, ou seja, em supor que a curvatura é constante na região.
+Por isso o estimador é muito bom no sentido integrado e pode ser ruim ponto a ponto.
+\end{intuicao}
+
+\subsection{Gauss--Bonnet discreto (vale sempre)}
+
+\begin{proposicao}
+Numa malha triangular fechada, $\sum_i \bigl(2\pi - \sum_{f\ni i}\theta_{i,f}\bigr) = 2\pi\chi$,
+com $\chi = V - E + F$.
+\end{proposicao}
+\begin{proof}
+A soma de todos os ângulos de todos os triângulos é $\pi F$, logo o lado esquerdo vale
+$2\pi V - \pi F$. Numa malha fechada cada aresta tem dois triângulos e cada triângulo tem
+três arestas: $2E = 3F$, isto é, $F/2 = E - F$. Então
+$2\pi V - \pi F = 2\pi(V - E + F)$.
+\end{proof}
+
+Isso é um \emph{teste de implementação}: vale para qualquer malha fechada, por pior que seja
+a triangulação (é o primeiro teste de \file{tests/test\_curvature.cpp}). Na esfera, $\chi = 2$:
+os 12 vértices do icosaedro somam $12\cdot\pi/3 = 4\pi$.
+
+\begin{codigo}
+\file{curvature/estimators.cpp}, função \texttt{gaussianAngleDefect}: um laço nas faces soma
+os ângulos de cada vértice (\texttt{cornerAngle}, que usa $\operatorname{atan2}(|u\times v|, u\cdot v)$,
+mais estável que $\arccos$ para ângulos pequenos); depois
+\texttt{K[i] = (2.0 * pi - angleSum[i]) / area[i]}.
+\end{codigo}
+
+\begin{atencao}
+O numerador não depende da área dos triângulos, mas o denominador sim. Num vértice de
+valência diferente de 6 ou com triângulos de tamanhos muito diferentes, a curvatura
+integrada fica ``mal distribuída'' entre os vizinhos e o valor pontual oscila.
+\cite{borrelli2003angular} mostram que a convergência pontual do déficit angular só é
+garantida em configurações especiais (essencialmente vértices de valência 6 com vizinhança
+regular). No nosso benchmark, o elipsoide converge com ordem $\approx 1$ em vez de $2$:
+é um bom primeiro caso para investigar.
+\end{atencao}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Área por vértice: Voronoi mista}\label{sec:area}
+
+Os dois estimadores dividem por $A_i$. Ela precisa repartir a área da malha entre os
+vértices sem sobras nem sobreposições. Três opções clássicas:
+
+\begin{enumerate}[nosep]
+  \item \textbf{Baricêntrica}: um terço de cada triângulo vizinho. Simples, mas ignora a forma.
+  \item \textbf{Voronoi}: os pontos do triângulo mais próximos de $\x_i$ do que dos outros
+        vértices. É a escolha que torna o estimador mais preciso \cite{meyer2003discrete}.
+  \item \textbf{Mista}: Voronoi, mas trocada por uma regra fixa nos triângulos obtusos.
+        É a usada no projeto.
+\end{enumerate}
+
+\subsection{Dedução da área de Voronoi}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=1.3]
+  \coordinate (P) at (0,0);
+  \coordinate (Q) at (4,0);
+  \coordinate (R) at (1.5,3);
+  \coordinate (O) at (2,0.875);
+  \coordinate (Mpq) at (2,0);
+  \coordinate (Mpr) at (0.75,1.5);
+  \fill[blue!15] (P) -- (Mpq) -- (O) -- (Mpr) -- cycle;
+  \draw[thick] (P) -- (Q) -- (R) -- cycle;
+  \draw[dashed] (Mpq) -- (O) -- (Mpr);
+  \draw[dotted] (O) -- (P);
+  \pic[draw,red,"$R$",angle radius=5mm,angle eccentricity=1.5] {angle=P--R--Q};
+  \pic[draw,red,"$Q$",angle radius=5mm,angle eccentricity=1.5] {angle=R--Q--P};
+  \fill (O) circle (1.3pt) node[right] {$O$};
+  \fill (P) circle (1.3pt) node[below left] {$P$};
+  \fill (Q) circle (1.3pt) node[below right] {$Q$};
+  \fill (R) circle (1.3pt) node[above] {$R$};
+  \node[below] at (Mpq) {$M$};
+\end{tikzpicture}
+\caption{Região de Voronoi de $P$ (azul): limitada pelas mediatrizes, que se encontram no
+circuncentro $O$.}
+\label{fig:voronoi}
+\end{figure}
+
+Na figura~\ref{fig:voronoi}, a região de $P$ é formada por dois triângulos retângulos,
+$PMO$ e o análogo do lado $PR$. Em $PMO$: $|PM| = |PQ|/2$, e o ângulo $\angle MOP$ é igual
+ao ângulo $R$ do triângulo (teorema do ângulo inscrito), logo $|OM| = \tfrac{|PQ|}{2}\cot R$.
+A área é $\tfrac12 |PM|\,|OM| = \tfrac18 |PQ|^2 \cot R$. Somando o outro lado:
+\begin{equation}\label{eq:voronoi-tri}
+  A_P^{\triangle} = \frac{1}{8}\left(|PR|^2 \cot Q + |PQ|^2 \cot R\right).
+\end{equation}
+Somando todos os triângulos em volta de $\x_i$ e agrupando por aresta:
+\begin{equation}
+  A_i^{\text{Voronoi}} = \frac18 \sum_{j\in N(i)} (\cot\alpha_{ij} + \cot\beta_{ij})\,|\x_i - \x_j|^2 .
+\end{equation}
+
+\subsection{Por que ``mista''}
+
+Se o triângulo é obtuso, o circuncentro cai \emph{fora} dele e a fórmula~\eqref{eq:voronoi-tri}
+dá área negativa para algum vértice. A área mista \cite{meyer2003discrete} usa, nesses triângulos:
+\[
+  A_P^{\triangle} =
+  \begin{cases}
+    \text{área}(\triangle)/2 & \text{se o ângulo obtuso está em } P,\\
+    \text{área}(\triangle)/4 & \text{caso contrário.}
+  \end{cases}
+\]
+Assim todas as áreas são positivas e a soma continua sendo exatamente a área da malha.
+
+\begin{codigo}
+\file{curvature/mesh\_utils.cpp}, \texttt{mixedVoronoiAreas}: as três linhas
+\texttt{area[idx[k]] += ...} são exatamente os três casos acima.
+\end{codigo}
+
+\begin{atencao}
+A troca em $90^\circ$ é abrupta: um triângulo com ângulo de $89{,}9^\circ$ usa Voronoi e um
+com $90{,}1^\circ$ usa a regra fixa. Pequenas perturbações podem fazer $A_i$ pular.
+\end{atencao}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Curvatura média: Laplaciano cotangente}
+
+\begin{equation}\label{eq:cot}
+  \boxed{\;\Lx_i = \frac{1}{2A_i}\sum_{j\in N(i)} (\cot\alpha_{ij} + \cot\beta_{ij})(\x_j - \x_i),
+  \qquad H_i = \tfrac12\,|\Lx_i|\,\operatorname{sinal}\;}
+\end{equation}
+com sinal positivo quando $\Lx_i$ aponta contra a normal (pela equação~\eqref{eq:laplace-H},
+$\Lx \approx -2H\n$).
+
+\subsection{Intuição: média dos vizinhos menos o ponto}
+
+Se todos os pesos fossem iguais, $\sum_j (\x_j - \x_i)$ seria proporcional ao vetor que vai
+de $\x_i$ até a média dos vizinhos. Num plano esse vetor é zero; numa esfera ele aponta para
+o centro, com tamanho proporcional à curvatura. Os pesos cotangentes são os que fazem essa
+ideia funcionar em triangulações irregulares.
+
+\subsection{Dedução: o gradiente da área}
+
+A curvatura média tem uma caracterização por variação de área: empurrando a superfície ao
+longo de $\delta\x$, a área muda $\delta A = \int 2H\,\langle\n,\delta\x\rangle\,dA$ (na esfera,
+inflar o raio aumenta a área $4\pi r^2$ à taxa $8\pi r = 2\cdot\frac1r\cdot 4\pi r^2$).
+Portanto, perto de $\x_i$,
+\begin{equation}\label{eq:grad-area}
+  \nabla_{\x_i} \text{Área} \approx 2H\n\,A_i .
+\end{equation}
+O lado esquerdo pode ser calculado \emph{exatamente} numa malha. Para um triângulo $PQR$:
+\begin{equation}\label{eq:grad-tri}
+  \nabla_P\, \text{área}(PQR) = \tfrac12\bigl(\cot Q\,(P - R) + \cot R\,(P - Q)\bigr).
+\end{equation}
+(Verificação rápida: com $Q = (0,0)$, $R = (1,0)$, $P = (0,1)$, temos $Q = 90^\circ$ e
+$R = 45^\circ$; a fórmula dá $\tfrac12(0,1)$. De fato, a área é $\tfrac12 P_y$ e não depende de
+$P_x$.) Somando sobre os triângulos de $\x_i$ e agrupando por aresta:
+\begin{equation}
+  \nabla_{\x_i}\text{Área} = \tfrac12\sum_{j\in N(i)} (\cot\alpha_{ij} + \cot\beta_{ij})(\x_i - \x_j).
+\end{equation}
+Igualando a~\eqref{eq:grad-area} e dividindo por $A_i$, obtemos $-\Lx_i \approx 2H\n$, que é
+a equação~\eqref{eq:cot}.
+
+\begin{intuicao}
+O peso de uma aresta é $\cot\alpha + \cot\beta$. Uma identidade útil:
+\[
+  \cot\alpha + \cot\beta = \frac{\sin(\alpha+\beta)}{\sin\alpha\,\sin\beta}.
+\]
+O peso é negativo exatamente quando $\alpha + \beta > \pi$, isto é, quando a aresta
+\emph{não é de Delaunay}: o vértice oposto de um triângulo cai dentro do círculo circunscrito
+do outro.
+\end{intuicao}
+
+\begin{codigo}
+\file{curvature/estimators.cpp}, \texttt{meanCotangentLaplacian}: o laço nas faces faz, para
+cada canto $c$ e aresta oposta $(i, j)$, \texttt{laplacian[i] += (V[j]-V[i]) * cot(c)}
+(cada triângulo contribui com metade de $\cot\alpha + \cot\beta$; o fator $1/2$ é absorvido
+dividindo por $2A_i$). O sinal vem de comparar com a normal do vértice:
+\texttt{sign = lx.dot(normal[i]) > 0 ? -1 : 1}, e \texttt{H[i] = sign * 0.5 * lx.norm()}.
+\end{codigo}
+
+\subsection{Pontos fracos}
+
+\begin{atencao}
+\begin{enumerate}[nosep,leftmargin=*]
+  \item \textbf{Componente tangencial.} Numa malha irregular, $\Lx_i$ não é paralelo a $\n$.
+        Usar $|\Lx_i|$ soma essa parte tangencial ao valor de $H$, o que \emph{superestima} $|H|$.
+  \item \textbf{Ângulos próximos de $\pi$.} $\cot\theta\to-\infty$ e o peso multiplica a aresta
+        mais longa do triângulo: um único triângulo ``chapéu'' domina a soma.
+  \item \textbf{Pesos negativos} em arestas não-Delaunay: o operador deixa de ser uma média
+        ponderada e pode amplificar ruído.
+  \item \textbf{Normal do vértice.} O sinal depende de $\n_i$, que também é estimada (média das
+        normais das faces ponderada por área). Perto de $H = 0$ o sinal fica instável.
+  \item \textbf{Convergência pontual.} Em malhas gerais, o Laplaciano cotangente \emph{não}
+        converge ponto a ponto quando a malha é refinada; converge no sentido fraco
+        (integrado) \cite{hildebrandt2006convergence}. Não convergir pontualmente não é, por
+        si só, um erro de implementação.
+\end{enumerate}
+\end{atencao}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Como propor uma modificação}\label{sec:modificar}
+
+\subsection{Propriedades que um bom estimador deve manter}
+
+Antes de mudar uma fórmula, saiba o que ela já garante, para não perder sem querer:
+\begin{center}
+\begin{tabular}{p{4.2cm}p{9.8cm}}
+\toprule
+Propriedade & Como verificar \\
+\midrule
+Invariância rígida & Rotacionar e transladar a malha não muda $K_i$ nem $H_i$. \\
+Escala & Escalar a malha por $s$ divide $K$ por $s^2$ e $H$ por $s$. \\
+Precisão linear & Em malha plana (mesmo irregular), $\Lx_i = 0$ e $K_i = 0$ no interior. \\
+Gauss--Bonnet & $\sum_i K_i A_i = 2\pi\chi$ (só para estimadores de $K$). \\
+Consistência & Em malhas regulares, o erro não pode piorar em relação ao baseline. \\
+Localidade e custo & Usar só vizinhos próximos; tempo comparável ao baseline (H3). \\
+Só a malha & Nunca usar a superfície analítica (exigência da proposta). \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{``Não há almoço grátis''.} Wardetzky et al.~\cite{wardetzky2007nofreelunch}
+mostram que, em malhas gerais, nenhum Laplaciano discreto tem ao mesmo tempo simetria,
+localidade, precisão linear e pesos positivos. O cotangente abre mão dos pesos positivos.
+Toda modificação troca uma propriedade por outra: o trabalho é escolher a troca certa
+\emph{para cada região da malha}, que é exatamente a ideia da estratégia adaptativa.
+
+\subsection{Direções concretas}
+
+\begin{ideia}
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{Projetar na normal:} $H_i = -\tfrac12\langle\Lx_i, \n_i\rangle$. Descarta a
+        componente tangencial (ponto fraco 1), mas passa a depender mais da qualidade de $\n_i$.
+  \item \textbf{Trocar a área} (baricêntrica, Voronoi pura ou mista) conforme a qualidade local,
+        ou suavizar a troca abrupta em $90^\circ$.
+  \item \textbf{Laplaciano de Delaunay intrínseco} \cite{bobenko2007laplace}: refaz a
+        triangulação \emph{intrinsecamente} (sem mover vértices) até todas as arestas serem
+        de Delaunay; os pesos ficam todos positivos.
+  \item \textbf{Mollificação intrínseca} \cite{sharp2020nonmanifold}: aumenta levemente os
+        comprimentos das arestas para que nenhum triângulo fique degenerado; ataca o ponto
+        fraco 2 com custo baixo.
+  \item \textbf{Vizinhança adaptativa}: onde o ângulo mínimo for pequeno, estimar com o anel 2
+        ou suavizar $H$ com os vizinhos; onde a malha for boa, manter o anel 1.
+  \item \textbf{Estimadores por ajuste local}: ajustar uma quádrica ou um ``jet'' à vizinhança
+        \cite{cazals2005jets}, ou estimar o tensor de curvatura por face
+        \cite{rusinkiewicz2004curvature}. São mais robustos a triângulos ruins e mais caros,
+        bons candidatos a serem combinados com os clássicos.
+  \item \textbf{Combinação ponderada}: $H_i = w_i H_i^{(a)} + (1 - w_i) H_i^{(b)}$, com $w_i$
+        calculado a partir dos indicadores de qualidade (ângulo mínimo, máximo, variação de
+        tamanho). É a forma mais direta de testar H2.
+\end{enumerate}
+\end{ideia}
+
+\subsection{Roteiro para testar uma ideia}
+
+\begin{enumerate}[nosep]
+  \item \textbf{Ver o problema}: no \file{dissertacao\_viewer}, exibir o erro e procurar onde ele
+        se concentra (aumente o jitter e compare com ``Ângulo mínimo'').
+  \item \textbf{Formular o mecanismo}: por que \emph{aquela} configuração gera erro?
+        Escreva a hipótese em \file{docs/notas/}.
+  \item \textbf{Implementar} como um estimador novo em \file{curvature/estimators.cpp} e
+        registrá-lo em \texttt{allEstimators()}. Não altere o baseline: compare com ele.
+  \item \textbf{Testar as propriedades} da tabela acima em \file{tests/}.
+  \item \textbf{Medir}: rodar o benchmark e os scripts de \file{analysis/}. A melhoria precisa
+        aparecer em malhas irregulares \emph{sem} piorar as regulares.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Exercícios}\label{sec:exercicios}
+
+\subsection*{No papel}
+
+\begin{exercicio}
+Calcule o déficit angular num canto do cubo (três quadrados) e no vértice do octaedro
+regular (quatro triângulos equiláteros). Verifique Gauss--Bonnet discreto nos dois sólidos.
+\end{exercicio}
+
+\begin{exercicio}
+Num leque plano de seis triângulos equiláteros em volta de $\x_i$, mostre que o déficit
+angular é zero e que $\Lx_i = 0$. O que muda se você mover $\x_i$ para fora do plano?
+\end{exercicio}
+
+\begin{exercicio}
+Demonstre a identidade $\cot\alpha + \cot\beta = \sin(\alpha+\beta)/(\sin\alpha\sin\beta)$.
+Desenhe um quadrilátero em que a diagonal $ij$ tem peso negativo e verifique que trocar a
+diagonal deixa o peso positivo.
+\end{exercicio}
+
+\begin{exercicio}
+Deduza a equação~\eqref{eq:grad-tri}. Dica: a área é $\tfrac12|QR|\,h$, onde $h$ é a
+distância de $P$ à reta $QR$; mover $P$ só altera $h$.
+\end{exercicio}
+
+\begin{exercicio}
+Mostre que, num triângulo com ângulo $\theta$ pequeno, o termo $\cot\theta \cdot (\x_j - \x_i)$
+da aresta oposta a $\theta$ permanece limitado, mas o termo da aresta oposta a um ângulo
+próximo de $\pi$ não. Qual dos dois casos é mais perigoso para o estimador?
+\end{exercicio}
+
+\subsection*{No código}
+
+\begin{exercicio}
+Implemente a ideia 1 (projeção na normal) como \texttt{meanCotangentProjected} em
+\file{curvature/estimators.cpp}, registre em \texttt{allEstimators()} e rode o benchmark.
+Em quais superfícies e níveis de jitter ela ganha do baseline? E com ruído normal?
+\end{exercicio}
+
+\begin{exercicio}
+Faça uma variante do déficit angular que use a área baricêntrica ($\frac13$ de cada triângulo).
+Compare a ordem de convergência no elipsoide com \file{analysis/convergence.py}.
+\end{exercicio}
+
+\begin{exercicio}
+Troque os pesos negativos por zero ($\max(w, 0)$) numa variante do Laplaciano cotangente.
+Qual propriedade da tabela se perde? Confirme num teste com uma malha plana irregular.
+\end{exercicio}
+
+\begin{exercicio}
+No visualizador, com a sela no nível 3 e jitter 0,3: os maiores erros de $H$ coincidem com os
+menores ângulos mínimos ou com os maiores ângulos máximos? Relacione com o exercício 5.
+\end{exercicio}
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section*{\texorpdfstring{Mapa fórmula $\to$ código}{Mapa fórmula → código}}
+\addcontentsline{toc}{section}{\texorpdfstring{Mapa fórmula $\to$ código}{Mapa fórmula → código}}
+
+\begin{center}
+\small
+\begin{tabular}{ll}
+\toprule
+Fórmula & Onde está \\
+\midrule
+Ângulo do canto, $\cot$ do canto & \file{mesh\_utils.cpp}: \texttt{cornerAngle}, \texttt{cornerCotangent} \\
+Área de Voronoi mista & \file{mesh\_utils.cpp}: \texttt{mixedVoronoiAreas} \\
+Normal do vértice & \file{mesh\_utils.cpp}: \texttt{vertexNormals} \\
+Déficit angular~\eqref{eq:deficit} & \file{estimators.cpp}: \texttt{gaussianAngleDefect} \\
+Laplaciano cotangente~\eqref{eq:cot} & \file{estimators.cpp}: \texttt{meanCotangentLaplacian} \\
+$K$ e $H$ exatos & \file{surfaces.cpp}: \texttt{exactGaussianCurvature}, \texttt{exactMeanCurvature} \\
+Gauss--Bonnet, convergência & \file{tests/test\_curvature.cpp} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\bibliographystyle{plain}
+\bibliography{../../referencias}
+
+\end{document}
